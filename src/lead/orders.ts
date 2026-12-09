@@ -28,6 +28,8 @@ export interface Order {
   code_session_id: string | null;
   fix_attempts: number;
   report: OrderReport | null;
+  /** Isolierte Testdaten der Prüfinstanz (von einem Testkonto angelegt). */
+  is_test: boolean;
   created_by: string;
   released_by: string | null;
   released_at: Date | null;
@@ -140,8 +142,11 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
 
 export const ENV_LABEL: Record<Env, string> = { acceptance: 'Abnahme', production: 'Produktion' };
 
+/** Beginn des Platzhalters für Abnahmekriterien in Entwürfen aus der Marktanalyse; damit ist keine Freigabe möglich. */
+export const CRITERIA_PLACEHOLDER = 'Vor der Freigabe zu ergänzen:';
+
 const ORDER_COLUMNS = `id, no, title, goal, context, acceptance_criteria, kind, product_id, target_env, origin, recommendation_id, qa_finding_id,
-  status, obstacle, branch, pr_url, code_session_id, fix_attempts, report, created_by, released_by, released_at, created_at, updated_at, finished_at`;
+  status, obstacle, branch, pr_url, code_session_id, fix_attempts, report, is_test, created_by, released_by, released_at, created_at, updated_at, finished_at`;
 
 export async function getOrder(q: Queryable, idOrNo: string | number): Promise<Order | null> {
   const byNo = typeof idOrNo === 'number' || /^\d+$/.test(idOrNo);
@@ -194,6 +199,8 @@ export interface NewOrder {
   recommendationId?: string | null;
   qaFindingId?: string | null;
   createdBy: string;
+  /** Von einem Testkonto der Prüfinstanz angelegt: isolierte Testdaten. */
+  isTest?: boolean;
 }
 
 export async function createOrder(q: Queryable, input: NewOrder): Promise<Order> {
@@ -204,9 +211,9 @@ export async function createOrder(q: Queryable, input: NewOrder): Promise<Order>
   if (input.kind !== 'setup' && !input.acceptanceCriteria?.trim()) throw new Error('Entwicklungsaufträge brauchen Abnahmekriterien.');
   const row = await one<{ id: string }>(
     q,
-    `insert into orders (title, goal, context, acceptance_criteria, kind, product_id, target_env, origin, recommendation_id, qa_finding_id, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
-    [input.title.trim(), input.goal.trim(), input.context ?? '', input.acceptanceCriteria ?? '', input.kind, product.id, input.targetEnv, input.origin ?? 'direct', input.recommendationId ?? null, input.qaFindingId ?? null, input.createdBy],
+    `insert into orders (title, goal, context, acceptance_criteria, kind, product_id, target_env, origin, recommendation_id, qa_finding_id, created_by, is_test)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+    [input.title.trim().slice(0, 200), input.goal.trim(), input.context ?? '', input.acceptanceCriteria ?? '', input.kind, product.id, input.targetEnv, input.origin ?? 'direct', input.recommendationId ?? null, input.qaFindingId ?? null, input.createdBy, input.isTest ?? false],
   );
   await addEvent(q, row.id, null, input.createdBy, 'angelegt', `Auftrag angelegt für ${product.name} (${ENV_LABEL[input.targetEnv]}).`);
   return (await getOrder(q, row.id))!;
@@ -251,7 +258,12 @@ export async function releaseOrder(db: Db, orderId: string, releasedBy: string):
     const order = await maybeOne<Order>(q, `select ${ORDER_COLUMNS} from orders where id = $1 for update`, [orderId]);
     if (!order) throw new Error('Auftrag nicht gefunden.');
     if (order.status !== 'draft') throw new Error(`Der Auftrag ist bereits ${STATUS_LABEL[order.status]}.`);
+    if (order.kind !== 'setup' && (!order.acceptance_criteria.trim() || order.acceptance_criteria.startsWith(CRITERIA_PLACEHOLDER))) {
+      throw new Error('Vor der Freigabe braucht der Auftrag prüfbare Abnahmekriterien.');
+    }
     const product = (await getProduct(q, order.product_id))!;
+    // Testdaten der Prüfinstanz lösen nur für ausgewiesene Testprodukte eine Ausführung aus.
+    if (order.is_test && !product.spec.testprodukt) throw new Error('Aufträge eines Testkontos lassen sich nur für Testprodukte freigeben.');
     const branch = order.kind === 'setup' ? null : `okun/auftrag-${order.no}-${slug(order.title)}`;
     await q.query(`update orders set status = 'released', released_by = $2, released_at = now(), branch = $3, updated_at = now() where id = $1`, [orderId, releasedBy, branch]);
     let seq = 0;
@@ -285,11 +297,13 @@ export async function cancelOrder(db: Db, orderId: string, by: string, reason: s
 }
 
 /** Entscheidung über eine Freigabe. Sie gilt genau für die angezeigte Aktion (payload_hash). */
-export async function decideApproval(db: Db, approvalId: string, approve: boolean, by: string): Promise<Approval> {
+export async function decideApproval(db: Db, approvalId: string, approve: boolean, by: string, shownHash?: string): Promise<Approval> {
   return db.tx(async (q) => {
     const ap = await maybeOne<Approval>(q, 'select * from approval where id = $1 for update', [approvalId]);
     if (!ap) throw new Error('Freigabe nicht gefunden.');
     if (ap.status !== 'pending') throw new Error('Über diese Freigabe wurde bereits entschieden oder sie ist überholt.');
+    // Die Entscheidung gilt nur für genau die Aktion, die angezeigt wurde.
+    if (shownHash !== undefined && shownHash !== ap.payload_hash) throw new Error('Die Aktion hat sich seit der Anzeige geändert. Bitte die Freigabe neu prüfen.');
     await q.query('update approval set status = $2, decided_by = $3, decided_at = now() where id = $1', [approvalId, approve ? 'approved' : 'rejected', by]);
     await addEvent(q, ap.order_id, ap.step_id, by, approve ? 'freigabe_erteilt' : 'freigabe_abgelehnt', `${approve ? 'Freigegeben' : 'Abgelehnt'}: ${ap.change}`);
     await enqueueAdvance(q, ap.order_id);
@@ -363,7 +377,7 @@ export async function retryOrder(db: Db, orderId: string, by: string): Promise<v
 }
 
 /** Aus einer Empfehlung der Marktanalyse entsteht ein Auftragsentwurf; er startet erst nach Freigabe. */
-export async function orderFromRecommendation(db: Db, recommendationId: string, input: { product: string; targetEnv: Env; createdBy: string }): Promise<Order> {
+export async function orderFromRecommendation(db: Db, recommendationId: string, input: { product: string; targetEnv: Env; createdBy: string; isTest?: boolean }): Promise<Order> {
   const rec = await maybeOne<{ id: string; feature_key: string; segment: string; decision: string; next_step: string; preliminary: boolean; result: { merkmal: { label: string }; entscheidung: { begruendung: string }; verbreitung: { zaehler: number; nenner: number; anteil: number | null } }; ruleset_version: string; as_of: Date }>(
     db,
     `select r.id, r.feature_key, r.segment, r.decision, r.next_step, r.preliminary, e.result, e.ruleset_version, e.as_of
@@ -383,15 +397,17 @@ export async function orderFromRecommendation(db: Db, recommendationId: string, 
     title: `${label}: ${rec.decision.replace(/_/g, ' ')}`,
     goal: rec.next_step,
     context,
-    acceptanceCriteria: 'Vor der Freigabe zu ergänzen: prüfbare Abnahmekriterien für diesen Auftrag.',
+    acceptanceCriteria: `${CRITERIA_PLACEHOLDER} prüfbare Abnahmekriterien für diesen Auftrag.`,
     kind: 'development',
     product: input.product,
     targetEnv: input.targetEnv,
     origin: 'recommendation',
     recommendationId,
     createdBy: input.createdBy,
+    isTest: input.isTest,
   });
-  await db.query('update recommendation set order_id = $2 where id = $1 and order_id is null', [recommendationId, order.id]);
+  // Testdaten der Prüfinstanz verändern die Empfehlung nicht.
+  if (!input.isTest) await db.query('update recommendation set order_id = $2 where id = $1 and order_id is null', [recommendationId, order.id]);
   return order;
 }
 

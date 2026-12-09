@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { type Config } from '../config.js';
+import { type Simulation } from '../sim/runtime.js';
 import { type Db } from '../db.js';
 import { type Log } from '../util/log.js';
 import { SecretValue } from '../util/redact.js';
@@ -51,6 +52,8 @@ export interface Lead {
   deps: LeadDeps;
   vault: Vault;
   browser: BrowserHost;
+  /** Nachgebildete Anbieter für Simulationsprodukte; nur mit OKUN_SIMULATION=1 und nie in der Produktion. */
+  simulation: Simulation | null;
 }
 
 export async function createLead(cfg: Config, db: Db, log: Log, overrides: Partial<LeadDeps> = {}): Promise<Lead> {
@@ -86,5 +89,11 @@ export async function createLead(cfg: Config, db: Db, log: Log, overrides: Parti
     limits: DEFAULT_LIMITS,
     ...overrides,
   };
-  return { agent: new LeadAgent(deps), deps, vault, browser };
+  let simulation: Simulation | null = null;
+  if (cfg.OKUN_SIMULATION === '1' && cfg.OKUN_ENV !== 'production') {
+    // Die nachgebildeten Anbieter werden nur geladen, wenn die Simulation eingeschaltet ist.
+    const sim = await import('../sim/runtime.js');
+    simulation = new sim.Simulation({ db, log, browser, limits: deps.limits });
+  }
+  return { agent: new LeadAgent(deps, simulation?.deps), deps, vault, browser, simulation };
 }

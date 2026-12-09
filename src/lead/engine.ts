@@ -7,10 +7,10 @@ import { ControlLockedError } from './browser.js';
 import { PaymentBoundaryError, describeOffer } from './guard.js';
 import { type Approval, ENV_LABEL, type Handover, type Order, type Step, addEvent, cancelOrder, enqueueAdvance, getOrder, getSteps } from './orders.js';
 import { ACTION_LABEL, type Env, decide, neverByAgent } from './policy.js';
-import { type Product, actionAllowed, getProduct } from './products.js';
+import { type Product, actionAllowed, getProduct, isSimulated } from './products.js';
 import { ProviderError } from './providers/types.js';
 import { handlers } from './steps.js';
-import { type ApprovalRequest, type HandoverRequest, type LeadDeps, type StepContext, type StepOutcome, blocked, wait } from './types.js';
+import { type ApprovalRequest, type HandoverRequest, type LeadDeps, type SimulatedDeps, type StepContext, type StepOutcome, blocked, wait } from './types.js';
 
 const ACTOR = 'leitagent';
 
@@ -24,7 +24,17 @@ export class Obstacle extends Error {}
  * diesen Auftrag nichts aus.
  */
 export class LeadAgent {
-  constructor(private readonly deps: LeadDeps) {}
+  constructor(
+    private readonly deps: LeadDeps,
+    private readonly simulated?: SimulatedDeps,
+  ) {}
+
+  /** Bausteine für ein Produkt: Simulationsprodukte arbeiten ausschließlich mit nachgebildeten Anbietern. */
+  private async depsFor(product: Product): Promise<LeadDeps> {
+    if (!isSimulated(product)) return this.deps;
+    if (!this.simulated) throw new Obstacle(`${product.name} ist ein Simulationsprodukt; die Simulation ist in dieser Instanz nicht aktiviert (OKUN_SIMULATION=1, nie in der Produktion).`);
+    return { ...this.deps, ...(await this.simulated(product)) };
+  }
 
   registerJobs(worker: Worker): void {
     worker.register('lead.advance', async (payload) => {
@@ -125,8 +135,14 @@ export class LeadAgent {
     await db.query(`update order_step set status = 'running', attempts = attempts + 1, started_at = coalesce(started_at, now()), error = null where id = $1`, [step.id]);
     if (order.status !== 'running') await this.setOrder(order, 'running', null);
     const state = { ...step.state };
+    let deps: LeadDeps;
+    try {
+      deps = await this.depsFor(product);
+    } catch (err) {
+      return this.outcomeForError(err, product, step, this.deps);
+    }
     const ctx: StepContext = {
-      deps: this.deps,
+      deps,
       order,
       step,
       product,
@@ -139,8 +155,8 @@ export class LeadAgent {
         await db.query('update order_step set state = $2 where id = $1', [step.id, JSON.stringify(state)]);
       },
       event: (kind, message, data) => addEvent(db, order.id, step.id, ACTOR, kind, message, data),
-      hosting: () => this.deps.hosting(product),
-      git: () => this.deps.git(product),
+      hosting: () => deps.hosting(product),
+      git: () => deps.git(product),
       ref: () => {
         const e = product.envs[env];
         if (!product.hosting_project_ref || !e?.hosting_env_ref || !e.service_ref) throw new Obstacle(`Für ${product.name} (${ENV_LABEL[env]}) fehlen die Verweise auf Projekt, Umgebung oder Dienst beim Hosting-Anbieter.`);
@@ -154,7 +170,7 @@ export class LeadAgent {
       return outcome;
     } catch (err) {
       await ctx.saveState().catch(() => undefined);
-      return this.outcomeForError(err, product, step);
+      return this.outcomeForError(err, product, step, deps);
     }
   }
 
@@ -176,8 +192,8 @@ export class LeadAgent {
     return { type: 'approval', request };
   }
 
-  private async outcomeForError(err: unknown, product: Product, step: Step): Promise<StepOutcome> {
-    const { limits, flows } = this.deps;
+  private async outcomeForError(err: unknown, product: Product, step: Step, deps: LeadDeps): Promise<StepOutcome> {
+    const { limits, flows } = deps;
     if (err instanceof Obstacle) return blocked(err.message);
     if (err instanceof PaymentBoundaryError) {
       return { type: 'handover', request: { reason: 'payment', provider: new URL(err.finding.url).host, action: `Kostenpflichtige Aktion „${err.finding.action}“ selbst abschließen oder abbrechen`, url: err.finding.url, offer: err.finding.offer } };
@@ -192,7 +208,7 @@ export class LeadAgent {
         if (err.provider === 'Resend') url = flows.resend.billingUrl;
         else {
           try {
-            url = (await this.deps.hosting(product)).dashboardUrl(err.kind === 'plan_limit' ? 'plans' : 'login', product.hosting_project_ref ?? undefined);
+            url = (await deps.hosting(product)).dashboardUrl(err.kind === 'plan_limit' ? 'plans' : 'login', product.hosting_project_ref ?? undefined);
           } catch {
             url = undefined;
           }

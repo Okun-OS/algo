@@ -15,6 +15,7 @@ import { type CheckResult, checkHttps, checkVersion, runFunctionalTest } from '.
  * doppelt anzulegen. */
 
 const redact = (text: string) => globalRedactor.redact(text);
+const globalSecret = (deps: StepContext['deps'], name: string) => (deps.globalSecret ? deps.globalSecret(name) : deps.vault.get({ productId: null, env: 'global', name }));
 const short = (sha: string) => sha.slice(0, 7);
 
 function taskPrompt(order: Order, product: Product): string {
@@ -228,7 +229,7 @@ const BAD_MAIL = new Set(['bounced', 'failed', 'complained', 'suppressed', 'canc
 async function zugangResend(ctx: StepContext, integ: Extract<Integration, { art: 'resend' }>): Promise<StepOutcome> {
   const { deps, product, env, order } = ctx;
   const ref: SecretRef = { productId: product.id, env, name: integ.variable };
-  const admin = await deps.vault.get({ productId: null, env: 'global', name: 'RESEND_ADMIN_KEY' });
+  const admin = await globalSecret(deps, 'RESEND_ADMIN_KEY');
   let key = await deps.vault.get(ref);
   if (key && (await deps.resend(key).access()) === 'invalid') {
     await ctx.event('zugang_ungueltig', `Der hinterlegte Wert für ${ref.name} wird von Resend abgelehnt; der Zugang wird neu eingerichtet.`);
@@ -337,7 +338,7 @@ async function zugangMeta(ctx: StepContext, integ: Extract<Integration, { art: '
   let problem: string | null = token ? null : 'Für diesen Zweck ist kein Zugang hinterlegt.';
   let scopes: string[] | null = null;
   if (token) {
-    const inspector = await deps.vault.get({ productId: null, env: 'global', name: 'META_APP_TOKEN' });
+    const inspector = await globalSecret(deps, 'META_APP_TOKEN');
     if (inspector) {
       const info = await deps.meta.debugToken(token, inspector);
       scopes = info.scopes;

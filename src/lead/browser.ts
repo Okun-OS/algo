@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type Browser, type CDPSession, type Locator, type Page, chromium } from 'playwright';
+import { type Browser, type CDPSession, type Dialog, type Locator, type Page, chromium } from 'playwright';
 import { type Db, maybeOne, one } from '../db.js';
 import { type Log } from '../util/log.js';
 import { SecretValue } from '../util/redact.js';
@@ -53,8 +53,14 @@ interface Attached {
  * Debugging-Schnittstelle erreichbar: Startet der Agent neu, bleiben Tab, Anmeldung und Zustand
  * erhalten, und Agent wie Nutzer verbinden sich wieder mit genau diesem Tab.
  */
+/** Nimmt einen Dialog der Seite für den steuernden Nutzer an (true) oder lässt ihn anderen (false). */
+export type DialogSink = (dialog: Dialog) => Promise<boolean>;
+
 export class BrowserHost {
   private readonly attached = new Map<string, Attached>();
+  private readonly dialogSinks = new Map<string, Set<DialogSink>>();
+  /** Lokale Adressen ohne HTTPS, die ausdrücklich zugelassen sind (nachgebildete Anbieter der Simulation). */
+  private readonly localOrigins = new Set<string>();
 
   constructor(private readonly opts: BrowserHostOptions) {}
 
@@ -140,12 +146,61 @@ export class BrowserHost {
         }
         await route.continue();
       });
+      context.on('dialog', (dialog) => {
+        void this.onDialog(sessionId, dialog);
+      });
       this.attached.set(sessionId, entry);
       await this.opts.db.query('update browser_session set last_seen_at = now() where id = $1', [sessionId]);
       return page;
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Dialoge der Seite (Hinweis, Rückfrage, Eingabe): Der Agent bestätigt nie etwas. Steuert der Nutzer,
+   * beantwortet er den Dialog in der Live-Ansicht; ohne Antwort verfällt der Dialog nach gut zwei Minuten.
+   */
+  private async onDialog(sessionId: string, dialog: Dialog): Promise<void> {
+    const dismiss = () => {
+      void dialog.dismiss().catch(() => undefined);
+    };
+    if ((await this.controller(sessionId)) !== 'user') return dismiss();
+    for (const sink of this.dialogSinks.get(sessionId) ?? []) {
+      if (await sink(dialog).catch(() => false)) return;
+    }
+    // Keine Live-Ansicht des steuernden Nutzers in diesem Prozess: Der Dialog bleibt für die Ansicht eines
+    // anderen Prozesses offen; ist er dort bereits beantwortet, bleibt das spätere Verwerfen ohne Wirkung.
+    setTimeout(dismiss, 130_000).unref();
+  }
+
+  /** Meldet eine Live-Ansicht für Dialoge der Sitzung an; der Rückgabewert meldet sie wieder ab. */
+  onUserDialog(sessionId: string, sink: DialogSink): () => void {
+    const sinks = this.dialogSinks.get(sessionId) ?? new Set<DialogSink>();
+    sinks.add(sink);
+    this.dialogSinks.set(sessionId, sinks);
+    return () => {
+      sinks.delete(sink);
+      if (sinks.size === 0) this.dialogSinks.delete(sessionId);
+    };
+  }
+
+  /** Adressen, die im Browser eines Auftrags geöffnet werden dürfen: HTTPS, für Prüfungen auch lokale Testseiten. */
+  mayOpen(url: string): boolean {
+    try {
+      const u = new URL(url);
+      const local = u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+      return u.protocol === 'https:' || (u.protocol === 'http:' && local && (Boolean(this.opts.allowInsecureLocal) || this.localOrigins.has(u.origin)));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Lässt eine lokale Adresse ohne HTTPS zu; nur für die nachgebildeten Anbieter der Simulation. */
+  allowLocalOrigin(url: string): void {
+    const u = new URL(url);
+    if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') throw new Error('Nur lokale Adressen lassen sich ohne HTTPS zulassen.');
+    this.localOrigins.add(u.origin);
   }
 
   async isAlive(sessionId: string): Promise<boolean> {
@@ -157,9 +212,19 @@ export class BrowserHost {
     return row?.controller ?? null;
   }
 
+  /** Gibt eine nicht mehr erreichbare Sitzung auf: Ein noch laufender Prozess endet, sein Profil wird gelöscht. */
   async markLost(sessionId: string): Promise<void> {
+    const entry = this.attached.get(sessionId);
     this.attached.delete(sessionId);
-    await this.opts.db.query(`update browser_session set status = 'lost', controller = 'agent', controller_id = null where id = $1 and status in ('starting', 'live')`, [sessionId]);
+    const res = await this.opts.db.query<{ pid: number | null; user_data_dir: string }>(
+      `update browser_session set status = 'lost', controller = 'agent', controller_id = null where id = $1 and status in ('starting', 'live') returning pid, user_data_dir`,
+      [sessionId],
+    );
+    await entry?.browser.close().catch(() => undefined);
+    const row = res.rows[0];
+    if (!row) return;
+    if (row.pid && (await ownsProcess(row.pid, row.user_data_dir))) await terminate(row.pid);
+    if (row.user_data_dir) await rm(row.user_data_dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
   }
 
   /** Geführter Zugriff des Agenten auf den Tab (mit Steuerungssperre und Zahlungsgrenze). */
@@ -186,7 +251,7 @@ export class BrowserHost {
     const entry = this.attached.get(sessionId);
     this.attached.delete(sessionId);
     await entry?.browser.close().catch(() => undefined);
-    if (row?.pid) await terminate(row.pid);
+    if (row?.pid && (await ownsProcess(row.pid, row.user_data_dir))) await terminate(row.pid);
     // Das Profil enthält die Anmeldungen der Sitzung; es wird erst nach dem Ende des Prozesses gelöscht.
     if (row?.user_data_dir) {
       await rm(row.user_data_dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((err: unknown) => {
@@ -207,6 +272,17 @@ export class BrowserHost {
     this.attached.clear();
     // Das Browser-Objekt einer CDP-Verbindung zu schließen trennt nur die Verbindung.
     for (const e of entries) await e.browser.close().catch(() => undefined);
+  }
+}
+
+/** Gehört der Prozess noch zu dieser Sitzung? Schützt davor, nach einer Neuvergabe der Prozessnummer Fremdes zu beenden. */
+async function ownsProcess(pid: number, userDataDir: string): Promise<boolean> {
+  if (!alive(pid)) return false;
+  try {
+    return (await readFile(`/proc/${pid}/cmdline`, 'utf8')).includes(`--user-data-dir=${userDataDir}`);
+  } catch {
+    // Ohne /proc (Entwicklung außerhalb von Linux) gilt die gespeicherte Prozessnummer.
+    return process.platform !== 'linux';
   }
 }
 
@@ -278,9 +354,7 @@ export class AgentPage {
 
   async goto(url: string): Promise<void> {
     await this.guard();
-    const u = new URL(url);
-    const local = u.hostname === '127.0.0.1' || u.hostname === 'localhost';
-    if (u.protocol !== 'https:' && !(this.opts.allowInsecureLocal && local)) throw new Error('Der Agent öffnet nur HTTPS-Adressen.');
+    if (!this.host.mayOpen(url)) throw new Error('Der Agent öffnet nur HTTPS-Adressen.');
     await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
     await this.host.touch(this.sessionId, this.page.url());
   }

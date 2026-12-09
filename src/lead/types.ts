@@ -49,8 +49,34 @@ export interface LeadDeps {
   flows: DashboardFlows;
   fetchImpl: typeof fetch;
   limits: LeadLimits;
-  /** Wird nach Abschluss eines Auftrags aufgerufen (z. B. erneute Prüfung durch die Prüfinstanz). */
+  /** Übergreifende Zugänge (z. B. RESEND_ADMIN_KEY); ohne Angabe aus der geschützten Ablage. */
+  globalSecret?: (name: string) => Promise<SecretValue | null>;
+  /** Erneute Prüfung durch die Prüfinstanz (§11); ohne Angabe entfällt der Schritt „Nachprüfung“ mit Hinweis. */
+  qa?: QaGateway;
+  /** Wird nach Abschluss eines Auftrags aufgerufen. */
   onFinished?: (order: Order) => Promise<void>;
+}
+
+/** Abweichende Bausteine für Simulationsprodukte (nachgebildete Anbieter). */
+export type SimulatedDeps = (product: Product) => Promise<Partial<LeadDeps>>;
+
+export interface QaRecheck {
+  status: 'queued' | 'running' | 'passed' | 'failed' | 'error';
+  /** Kurzfassung des Ergebnisses für Protokoll und Nachbesserung. */
+  summary: string;
+  /** Bereinigte Einzelheiten fehlgeschlagener Prüffälle. */
+  detail: string;
+}
+
+/** Schnittstelle des Leitagenten zur Prüfinstanz. */
+export interface QaGateway {
+  /** Gibt es für das Produkt einen Prüfkatalog? */
+  hasCatalog(product: Product): Promise<boolean>;
+  /** Fordert die erneute Prüfung an (höchstens ein offener Lauf je Auftrag und Umgebung) und liefert die Laufnummer. */
+  requestRecheck(input: { order: Order; product: Product; env: Env; cases: string[] | null; version: string | null }): Promise<string>;
+  status(runId: string): Promise<QaRecheck | null>;
+  /** Vermerkt am Befund des Auftrags, dass die veröffentlichte Korrektur die Prüfung bestanden hat. */
+  resolve(order: Order, runId: string): Promise<void>;
 }
 
 export interface ApprovalRequest {

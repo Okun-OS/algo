@@ -26,8 +26,8 @@ const HELP = `okun – OKUN Intelligence
 Einrichtung
   okun migrate                               Datenbankschema anlegen oder aktualisieren
   okun nutzer anlegen <e-mail> [--rolle admin|operator|viewer] [--name "…"] [--testkonto]
-  okun serve [--mit-worker]                  Oberfläche starten (optional mit Hintergrundaufgaben)
-  okun worker                                Hintergrundaufgaben ausführen (Radar, Leitagent)
+  okun serve [--mit-worker] [--mit-pruefung] Oberfläche starten (optional mit Hintergrundaufgaben und Prüfinstanz)
+  okun worker [--mit-pruefung]               Hintergrundaufgaben ausführen (Radar, Leitagent)
 
 Wettbewerber-Radar
   okun radar startliste <datei.yaml>         Anbieter und Quellen anlegen oder aktualisieren
@@ -40,25 +40,32 @@ Wettbewerber-Radar
   okun radar status [--probleme]             Quellenstatus: letzter Abruf, Datenstand, Fehler
   okun radar bericht [--segment <s>] [--bereich <b>]  Marktübersicht und Empfehlungen
   okun radar luecken                         offene Datenanforderungen
+  okun radar selbsttest                      Testsignal von der Erfassung bis zur Empfehlung (eigenes Schema)
   okun import <art> <datei.csv> [--quelle <bezeichnung>] [--testdaten]
         art: catalog | crm_deals | finance_projects | lead_times | analog_series
   okun regeln pruefen [datei]                Regeldatei prüfen
 
 Leitagent
   okun produkt anlegen <datei.yaml>          Produkt mit Repository, Hosting und Domains registrieren
-  okun auftrag liste | zeigen <nr> | fortsetzen <nr>
+  okun produkt liste
+  okun geheimnis setzen <NAME> [--produkt <schlüssel> --umgebung acceptance|production]
+                                             Wert verdeckt eingeben oder per Eingabeumleitung; nie als Argument
+  okun geheimnis liste [--produkt <schlüssel>]   Namen, Fingerabdruck und Prüfstand – nie Werte
+  okun auftrag anlegen --produkt <schlüssel> --titel "…" --ziel "…" --kriterien "…" [--kontext "…"]
+        [--umgebung acceptance|production] [--art development|setup]
+  okun auftrag freigeben <nr> | liste | zeigen <nr> | fortsetzen <nr> | abbrechen <nr> --grund "…"
 
 Prüfinstanz
-  okun qa lauf --ziel <produkt> --umgebung acceptance|production [--ausloeser manual|release|schedule]
-  okun qa abdeckung                          Funktionen ohne Prüffall melden (Fehlercode 1 bei Lücken)
-  okun qa dienst                             regelmäßige Prüfungen als eigener Dienst
+  okun qa lauf --ziel <produkt> [--umgebung acceptance|production|local] [--umfang rauchtest|vollstaendig] [--faelle a,b]
+  okun qa abdeckung [--ziel <produkt>]       Funktionen ohne Prüffall melden (Fehlercode 1 bei Lücken)
+  okun qa dienst                             Prüfinstanz als eigener Dienst (regelmäßige Läufe, Läufe nach Veröffentlichung)
 
 Allgemein: --json gibt maschinenlesbare Ausgaben, wo vorhanden.
 `;
 
 async function loadCommands(): Promise<Record<string, Command>> {
-  const [radar, ops] = await Promise.all([import('./commands/radar.js'), import('./commands/ops.js')]);
-  return { ...radar.commands, ...ops.commands };
+  const [radar, ops, lead, qa] = await Promise.all([import('./commands/radar.js'), import('./commands/ops.js'), import('./commands/lead.js'), import('./commands/qa.js')]);
+  return { ...radar.commands, ...ops.commands, ...lead.commands, ...qa.commands };
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -75,6 +82,15 @@ async function main(argv: string[]): Promise<number> {
       testdaten: { type: 'boolean' },
       testkonto: { type: 'boolean' },
       'mit-worker': { type: 'boolean' },
+      'mit-pruefung': { type: 'boolean' },
+      produkt: { type: 'string' },
+      titel: { type: 'string' },
+      kriterien: { type: 'string' },
+      kontext: { type: 'string' },
+      art: { type: 'string' },
+      grund: { type: 'string' },
+      umfang: { type: 'string' },
+      faelle: { type: 'string' },
       anbieter: { type: 'string' },
       segmente: { type: 'string' },
       segment: { type: 'string' },

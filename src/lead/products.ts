@@ -83,7 +83,8 @@ export const productSchema = z
     verantwortlich: z.string().min(1),
     hosting: z
       .object({
-        anbieter: z.enum(['railway']),
+        /** simulation: nachgebildete Anbieter im selben Prozess (nur mit OKUN_SIMULATION=1, nie in der Produktion). */
+        anbieter: z.enum(['railway', 'simulation']),
         projekt: z.string().optional(),
         arbeitsbereich: z.string().optional(),
         dienstname: z.string().default('web'),
@@ -96,8 +97,10 @@ export const productSchema = z
     variablen: z.array(variableSchema).default([]),
     integrationen: z.array(integrationSchema).default([]),
     funktionstest: z.object({ schritte: z.array(functionalStepSchema).min(1) }).strict().optional(),
-    /** Kopfzeile und Variablenname für die Versionsabfrage unter /healthz (optional). */
+    /** Pfad, unter dem die Anwendung ihre ausgelieferte Version nennt (JSON mit „version“). */
     versionspfad: z.string().startsWith('/').optional(),
+    /** Testprodukt der Prüfinstanz: nur dafür dürfen Testkonten Aufträge freigeben. */
+    testprodukt: z.boolean().default(false),
   })
   .strict();
 export type ProductSpec = z.infer<typeof productSchema>;
@@ -207,6 +210,8 @@ export async function saveRefs(
     [productId, env, refs.envRef ?? null, refs.serviceRef ?? null, refs.baseUrl ?? null],
   );
 }
+
+export const isSimulated = (product: Pick<Product, 'hosting_provider'>): boolean => product.hosting_provider === 'simulation';
 
 export function actionAllowed(product: Product, action: ActionClass): boolean {
   return !product.spec.erlaubte_aktionen || product.spec.erlaubte_aktionen.includes(action);

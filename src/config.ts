@@ -5,7 +5,8 @@ const schema = z.object({
   /** Rolle dieser Instanz: local (Entwicklung), acceptance (Abnahme), production (Live). */
   OKUN_ENV: z.enum(['local', 'acceptance', 'production']).default('local'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL fehlt'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+  /** 0: freier Port (Prüfungen). */
+  PORT: z.coerce.number().int().min(0).max(65535).default(8080),
   HOST: z.string().default('0.0.0.0'),
   /** Öffentliche Basis-URL dieser Instanz (für Links, Cookies, WebSocket-Herkunftsprüfung). */
   OKUN_BASE_URL: z.string().url().optional(),
@@ -28,6 +29,11 @@ const schema = z.object({
   OKUN_VERSION: z.string().default('dev'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   ANTHROPIC_API_KEY: z.string().optional(),
+  /** Erstes Verwaltungskonto: wird beim Start angelegt, solange noch kein Konto besteht. */
+  OKUN_ADMIN_EMAIL: z.string().email().optional(),
+  OKUN_ADMIN_PASSWORD: z.string().min(12).optional(),
+  /** Simulation: nachgebildete Anbieter statt echter Zugriffe – nie in der Produktion. */
+  OKUN_SIMULATION: z.enum(['0', '1']).default('0'),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -44,6 +50,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   if (cfg.OKUN_ENV !== 'local' && !cfg.OKUN_BASE_URL) {
     throw new Error('OKUN_BASE_URL ist außerhalb der lokalen Entwicklung erforderlich.');
+  }
+  if (cfg.OKUN_SIMULATION === '1' && cfg.OKUN_ENV === 'production') {
+    throw new Error('OKUN_SIMULATION ist in der Produktion nicht zulässig.');
   }
   return cfg;
 }
