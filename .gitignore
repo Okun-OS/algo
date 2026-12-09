@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# Laufzeitdaten: Browser-Profile, Arbeitsverzeichnisse, Prüfergebnisse
+/var/
+/tmp/
+
+# Reale Stamm- und Geschäftsdaten gehören nicht ins Repository
+/daten/
+*.geheim.*

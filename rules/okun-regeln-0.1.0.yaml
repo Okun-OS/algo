@@ -1,0 +1,516 @@
+# OKUN Intelligence – Bewertungsregeln
+#
+# Jede Regelversion ist unveränderlich: Änderungen erhalten eine neue Datei mit neuer
+# Versionsnummer. Bewertungen speichern die verwendete Version und sind damit bei
+# gleichen Eingangsdaten reproduzierbar.
+#
+# status je Parameter:
+#   bestaetigt – von OKUN bestätigt
+#   vorschlag  – technischer Vorschlag, noch nicht bestätigt
+#   offen      – Entscheidung fehlt; abhängige Bewertungsteile werden als "nicht festgelegt" ausgewiesen
+# Solange eine Bewertung unbestätigte Parameter nutzt, wird ihre Empfehlung als "vorläufig" gekennzeichnet.
+
+version: "0.1.0"
+titel: OKUN Bewertungsregeln
+beschreibung: >
+  Erste Regelversion für den Wettbewerber-Radar. Taxonomie, Schwellen und Entscheidungsausgaben
+  sind Vorschläge und vor der produktiven Abnahme mit realen Daten zu validieren und zu bestätigen.
+
+parameter:
+  zeitfenster_tage:
+    wert: 90
+    status: vorschlag
+    begruendung: >
+      Beobachtungszeitraum für die aktuelle Marktverbreitung. Ein Anbieter zählt nur, wenn mindestens
+      eine seiner Quellen im Zeitraum erfolgreich geprüft wurde.
+  trend_schwelle:
+    wert: 0.05
+    status: vorschlag
+    begruendung: >
+      Veränderung des Anteils auf identischer Anbieterbasis (Anteilspunkte), ab der ein Trend als
+      steigend oder fallend gilt.
+  phase_entstehung_bis:
+    wert: 0.10
+    status: vorschlag
+    begruendung: Unterhalb dieses Anteils gilt ein Merkmal als entstehend.
+  phase_verbreitet_ab:
+    wert: 0.50
+    status: vorschlag
+    begruendung: Ab diesem Anteil gilt ein Merkmal als verbreitet.
+  rueckgang_faktor:
+    wert: 0.5
+    status: vorschlag
+    begruendung: Fällt der Anteil unter diesen Bruchteil des eigenen Höchstwerts, gilt das Merkmal als rückläufig.
+  historie_schritt_tage:
+    wert: 182
+    status: vorschlag
+    begruendung: Abstand der Stichtage für Zeitreihen aus Archivdaten (halbjährlich).
+  historie_fenster_tage:
+    wert: 365
+    status: vorschlag
+    begruendung: >
+      Archivkopien liegen unregelmäßig vor; für historische Stichtage zählt eine Quelle als geprüft,
+      wenn eine Kopie aus den 365 Tagen davor existiert.
+  historie_jahre:
+    wert: 8
+    status: vorschlag
+    begruendung: Rückblick für Zeitreihen und Vergleichsfälle.
+  fenster_kurz_unter_monate:
+    wert: 12
+    status: vorschlag
+    begruendung: Erwartete Restdauer der Nachfrage, unterhalb derer ein Fenster als kurz gilt.
+  fenster_mehrjaehrig_ab_monate:
+    wert: 24
+    status: vorschlag
+    begruendung: Erwartete Restdauer, ab der ein Fenster als mehrjährig gilt.
+  verkaufsreife_restanteil:
+    wert: 0.5
+    status: vorschlag
+    begruendung: >
+      Ein Angebot gilt als rechtzeitig verkaufsreif, wenn nach dem frühesten regulären Verkaufstermin
+      noch mindestens dieser Anteil der erwarteten Restdauer verbleibt.
+  wirkung_zeitraum_monate:
+    wert: 24
+    status: vorschlag
+    begruendung: Rückblick für den Vergleich der Abschlussquoten (entschiedene Angebote).
+  betrachtungszeitraum_monate:
+    wert: 12
+    status: offen
+    begruendung: Einheitlicher Zeitraum für den Vergleich des Deckungsbeitrags je gebundener Kapazität.
+  waehrung:
+    wert: EUR
+    status: vorschlag
+    begruendung: Währung der Wirtschaftlichkeitsrechnung.
+  kapazitaetseinheit:
+    wert: Personentag
+    status: vorschlag
+    begruendung: Einheit des gebundenen Aufwands.
+  min_db_pro_einheit:
+    wert: null
+    status: offen
+    begruendung: >
+      Entscheidungsschwelle für den Deckungsbeitrag je Kapazitätseinheit. Solange sie fehlt, wird gegen
+      den gemessenen Durchschnitt des Bereichs verglichen.
+
+datenbasis:
+  verbreitung:
+    belastbar_ab_anbietern: 30
+    eingeschraenkt_ab_anbietern: 10
+    min_abdeckung: 0.6
+    status: vorschlag
+    begruendung: >
+      Unsicherheit eines Anteils nach Wilson (95 %) im ungünstigsten Fall p = 0,5: bei 10 Anbietern
+      etwa ±26 Anteilspunkte, bei 30 etwa ±17, bei 50 etwa ±13. Unter 10 lässt sich die Verbreitung
+      nicht belastbar einschätzen; ab 30 sind grobe Lagen (selten, verbreitet, Standard) unterscheidbar.
+      Die Abdeckung ist der Anteil der bekannten Anbieter des Segments, die im Zeitraum prüfbar waren.
+  wirkung:
+    min_entschiedene_angebote_je_gruppe: 20
+    status: vorschlag
+    begruendung: >
+      Vergleich der Abschlussquote zwischen Angeboten mit und ohne Merkmal. Unter 20 entschiedenen
+      Angeboten je Gruppe überdeckt die Zufallsschwankung übliche Unterschiede.
+  wirtschaftlichkeit:
+    min_projekte: 5
+    status: vorschlag
+    begruendung: Mindestzahl abgerechneter Projekte für einen gemessenen Deckungsbeitrag je Kapazitätseinheit.
+  vergleichsfaelle:
+    min_faelle: 3
+    status: vorschlag
+    begruendung: Mindestzahl historischer Vergleichsfälle mit auswertbarer Zeitreihe für eine Fenster-Einschätzung.
+  quellenausfall:
+    gering_bis: 0.10
+    mittel_bis: 0.25
+    status: vorschlag
+    begruendung: Anteil der Quellen des Segments, deren letzter Abruf im Zeitraum fehlgeschlagen ist.
+
+# Merkmale der Taxonomie, die als Vergleichsfälle aus der eigenen Branche dienen (Zeitreihen aus Archivdaten).
+vergleichsfaelle:
+  status: vorschlag
+  merkmale:
+    - ki-chatbot
+    - prozessautomatisierung
+    - low-code
+    - cloud-migration
+    - machine-learning
+    - datenplattform
+
+# Belegstärke: erste zutreffende Regel gilt.
+belegstaerke:
+  - id: B1
+    ergebnis: unzureichend
+    wenn: { markt.belastbarkeit: [nicht_belastbar] }
+  - id: B2
+    ergebnis: schwach
+    wenn: { quellen.ausfall: [hoch] }
+  - id: B3
+    ergebnis: stark
+    wenn: { markt.belastbarkeit: [belastbar], quellen.ausfall: [gering], vergleich.ausreichend: [ja] }
+  - id: B4
+    ergebnis: stark
+    wenn: { markt.belastbarkeit: [belastbar], quellen.ausfall: [gering], wirkung.gemessen: [ja] }
+  - id: B5
+    ergebnis: mittel
+    wenn: { markt.belastbarkeit: [belastbar] }
+  - id: B6
+    ergebnis: mittel
+    wenn: { markt.belastbarkeit: [eingeschraenkt], quellen.ausfall: [gering] }
+  - id: B7
+    ergebnis: schwach
+    wenn: {}
+
+# Entscheidungsausgaben (Vorschlag): jetzt_testen, gezielt_vorbereiten, ausbauen, zurueckstellen.
+# nicht_bewertbar entsteht, wenn die Datenbasis keine Aussage trägt. Erste zutreffende Regel gilt.
+entscheidung:
+  status: vorschlag
+  regeln:
+    - id: E1
+      ergebnis: nicht_bewertbar
+      wenn: { belegstaerke: [unzureichend] }
+      begruendung: Die Datenbasis trägt keine Aussage zur Marktverbreitung.
+    - id: E2
+      ergebnis: ausbauen
+      wenn:
+        okun.angebot: [aktiv]
+        wirkung.status: [positiv]
+        markt.trend: [steigend, stabil]
+        fenster.klasse: [mehrjaehrig, mittel, unbestimmt]
+        wirtschaft.status: [ueber_schwelle, ueber_basis]
+      begruendung: Eigenes Angebot mit messbar positiver Wirkung in einem tragfähigen Markt.
+    - id: E3
+      ergebnis: zurueckstellen
+      wenn:
+        fenster.klasse: [kurz]
+        fenster.pilot_erreichbar: [nein]
+      begruendung: Das erwartete Nachfragefenster endet vor dem frühesten bezahlten Piloten.
+    - id: E4
+      ergebnis: zurueckstellen
+      wenn:
+        markt.phase: [rueckgang]
+        okun.angebot: [keins, geplant, unbekannt]
+      begruendung: Die Verbreitung ist gegenüber dem Höchststand deutlich zurückgegangen.
+    - id: E5
+      ergebnis: zurueckstellen
+      wenn:
+        wirtschaft.status: [unter_schwelle]
+        wirkung.status: [neutral, negativ, nicht_messbar]
+      begruendung: Der gemessene Deckungsbeitrag je Kapazitätseinheit liegt unter der Schwelle.
+    - id: E6
+      ergebnis: zurueckstellen
+      wenn:
+        relevanz: [gering]
+      begruendung: Dem Bereich ist weder ein Angebot noch eine Fähigkeit zu diesem Merkmal zugeordnet.
+    - id: E7
+      ergebnis: jetzt_testen
+      wenn:
+        relevanz: [hoch, mittel]
+        okun.angebot: [keins, geplant]
+        markt.phase: [entstehung, wachstum]
+        markt.trend: [steigend]
+        fenster.pilot_erreichbar: [ja]
+        belegstaerke: [stark, mittel]
+      begruendung: >
+        Wachsendes Merkmal ohne eigenes Angebot; ein bezahlter Pilot ist innerhalb des Fensters
+        erreichbar und liefert den ersten Nachweis der Zahlungsbereitschaft.
+    - id: E8
+      ergebnis: jetzt_testen
+      wenn:
+        okun.angebot: [aktiv]
+        wirkung.status: [nicht_messbar]
+        markt.trend: [steigend]
+        belegstaerke: [stark, mittel]
+      begruendung: >
+        Eigenes Angebot in wachsendem Markt, aber ohne eigene Ergebnisdaten; ein bezahlter Pilot
+        mit Auswertung schließt die Lücke.
+    - id: E9
+      ergebnis: gezielt_vorbereiten
+      wenn:
+        relevanz: [hoch, mittel, unbekannt]
+        markt.phase: [entstehung, wachstum, verbreitet]
+        markt.trend: [steigend, stabil, unbekannt]
+        fenster.klasse: [mehrjaehrig, mittel, unbestimmt]
+        okun.angebot: [keins, geplant, unbekannt]
+      begruendung: >
+        Das Merkmal ist am Markt sichtbar; für einen Test fehlen noch Voraussetzungen
+        (Vorlauf, Belegstärke oder Zuordnung zum eigenen Angebot).
+    - id: E10
+      ergebnis: zurueckstellen
+      wenn: {}
+      begruendung: Kein Kriterium für Handlungsbedarf erfüllt.
+
+naechster_schritt:
+  nicht_bewertbar: "Datenbasis herstellen: {erste_luecke}"
+  ausbauen: "Angebot „{merkmal}“ im Bereich {bereich} ausbauen: Kapazität und Vertrieb auf die Vergleichsgruppe mit der besten Abschlussquote ausrichten."
+  jetzt_testen: "Bezahlten Piloten für „{merkmal}“ im Bereich {bereich} anbieten; frühester Pilottermin laut Vorlauf: {pilot_termin}."
+  gezielt_vorbereiten: "„{merkmal}“ gezielt vorbereiten: {erste_luecke}"
+  zurueckstellen: "„{merkmal}“ zurückstellen und bei den genannten Auslösern neu bewerten."
+
+taxonomie:
+  version: "0.1.0"
+  status: vorschlag
+  hinweis: >
+    Die regelbasierte Extraktion erkennt Nennungen auf Angebots-, Produkt-, Preis- und Startseiten.
+    Eine Nennung ist ein Beleg für die öffentliche Positionierung, kein Nachweis des Lieferumfangs.
+  merkmale:
+    # --- Leistungen -----------------------------------------------------------------
+    - key: ki-beratung
+      label: KI-Beratung und KI-Strategie
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'KI[- ]?(Beratung|Strategie|Strategieberatung|Consulting|Potenzialanalyse|Readiness)'
+        - 'AI[- ]?(consulting|strategy|advisory|readiness)'
+        - 'Beratung (für|zu|rund um) (KI|künstliche Intelligenz)'
+    - key: generative-ki
+      label: Generative KI und Sprachmodelle
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'generative[rn]? (KI|AI)'
+        - 'Gen[- ]?AI'
+        - 'GenKI'
+        - 'Large Language Models?'
+        - 'LLMs?'
+        - 'Sprachmodelle?n?'
+        - 'ChatGPT'
+    - key: ki-agenten
+      label: KI-Agenten und agentische Automatisierung
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'KI[- ]?Agent(en|s)?'
+        - 'AI[- ]?agents?'
+        - 'agentic( AI)?'
+        - 'agentische[rn]? (KI|AI|Automatisierung|Systeme?|Workflows?)'
+        - 'Multi[- ]?Agent(en)?[- ]?System(e|s)?'
+    - key: ki-chatbot
+      label: Chatbots und Conversational AI
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Chatbots?'
+        - 'Conversational AI'
+        - 'Voicebots?'
+        - '(virtuelle[rn]?|digitale[rn]?) Assistent(en|in)?'
+    - key: rag-wissenssuche
+      label: Wissenssuche mit KI (RAG, Unternehmenssuche)
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Retrieval[- ]Augmented( Generation)?'
+        - 'RAG'
+        - 'Enterprise Search'
+        - 'Unternehmenssuche'
+        - 'Wissensmanagement mit (KI|AI)'
+    - key: ki-schulung
+      label: KI-Schulungen und Workshops
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'KI[- ]?(Schulung(en)?|Workshops?|Training(s)?|Akademie|Kompetenz|Führerschein)'
+        - 'AI[- ]?(training|workshops?|academy|literacy)'
+        - 'Prompt[- ]?(Engineering|Schulung|Training)'
+    - key: ki-governance
+      label: KI-Governance und EU AI Act
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - '(EU[- ])?AI[- ]Act'
+        - 'KI[- ]?(Verordnung|Governance|Compliance)'
+        - 'AI governance'
+        - 'Responsible AI'
+    - key: copilot-einfuehrung
+      label: Einführung von Microsoft Copilot
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - '(Microsoft|M365|Microsoft 365|MS)[ -]?(365[ -])?Copilot'
+        - 'Copilot[- ](Einführung|Readiness|Beratung|Workshop|Studio)'
+    - key: machine-learning
+      label: Machine Learning und Prognosemodelle
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Machine Learning'
+        - 'maschinelle[sn]? Lernen'
+        - 'Predictive (Analytics|Maintenance)'
+        - 'MLOps'
+        - 'Deep Learning'
+    - key: datenplattform
+      label: Datenplattformen, Data Engineering und Analytics
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Data (Engineering|Analytics|Science|Platform|Warehouse|Lakehouse|Mesh)'
+        - 'Datenplattform(en)?'
+        - 'Business Intelligence'
+        - 'Datenstrategie'
+    - key: prozessautomatisierung
+      label: Prozessautomatisierung und RPA
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Prozessautomatisierung'
+        - 'Robotic Process Automation'
+        - 'RPA'
+        - '(Workflow|Geschäftsprozess)[- ]?Automatisierung'
+        - '(process|workflow) automation'
+        - 'Hyperautomation'
+        - 'Intelligent Automation'
+    - key: individualsoftware
+      label: Individuelle Softwareentwicklung
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Individualsoftware'
+        - 'individuelle[rn]? Software(entwicklung|lösung(en)?)?'
+        - 'Softwareentwicklung'
+        - 'custom software'
+        - 'software (development|engineering)'
+    - key: low-code
+      label: Low-Code und No-Code
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Low[- ]?Code'
+        - 'No[- ]?Code'
+    - key: cloud-migration
+      label: Cloud-Migration und Cloud-Native
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Cloud[- ]?(Migration|Transformation|Native|Modernisierung|Strategie)'
+        - 'cloud (migration|transformation|native|modernization)'
+    - key: digitalisierungsberatung
+      label: Digitalisierungsberatung
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Digitalisierungs(beratung|strategie)'
+        - 'digitale[rn]? Transformation'
+        - 'Digital(e|isierungs)?[- ]?Strategie'
+        - 'digital transformation'
+    - key: personal-auf-zeit
+      label: Entwicklerteams und Fachkräfte auf Zeit
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Staff Augmentation'
+        - 'Team[- ]?(Erweiterung|Extension|as a Service)'
+        - '(Nearshoring|Offshoring|Nearshore)'
+        - '(Entwickler|Experten|Fachkräfte|Spezialisten)[- ]?(auf Zeit|Vermittlung)'
+        - 'Body ?Leasing'
+        - 'Arbeitnehmerüberlassung'
+    - key: managed-services
+      label: Betrieb und Managed Services
+      art: leistung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Managed Services?'
+        - 'Application Management'
+        - '(Betrieb|Wartung) und (Support|Weiterentwicklung|Betrieb)'
+
+    # --- Preis- und Vertriebsansatz ---------------------------------------------------
+    - key: preis-oeffentlich
+      label: Öffentlich sichtbare Preise
+      art: preis
+      pruefbar_auf: [home, offer, product, pricing]
+      wert: preise
+      begriffe:
+        - '(ab|from|für|nur)?\s?\d{1,3}(?:[.\s]\d{3})*(?:,\d{1,2})?\s?(€|EUR|Euro|CHF)(\s?(pro|je|/|per)\s?(Monat|Tag|Stunde|Nutzer|User|Jahr|Projekt|month|day|hour|year))?'
+        - '(€|EUR|CHF)\s?\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?(\s?(pro|je|/|per)\s?(Monat|Tag|Stunde|Nutzer|User|Jahr|month|day|hour|year))?'
+    - key: festpreis-paket
+      label: Festpreis- und Paketangebote
+      art: vertriebsansatz
+      pruefbar_auf: [home, offer, product, pricing]
+      begriffe:
+        - 'Festpreis(e|angebot|projekt)?'
+        - 'Fixpreis(e)?'
+        - 'fixed[- ]price'
+        - 'Paketpreis(e)?'
+        - 'zum Pauschalpreis'
+    - key: abo-modell
+      label: Abonnement- und Retainer-Modelle
+      art: vertriebsansatz
+      pruefbar_auf: [home, offer, product, pricing]
+      begriffe:
+        - 'monatlich kündbar'
+        - '(im )?Abo(nnement)?(modell)?'
+        - 'Subscription'
+        - 'Retainer'
+        - 'as a Service'
+    - key: kostenloses-erstgespraech
+      label: Kostenloses Erstgespräch oder Potenzialanalyse
+      art: vertriebsansatz
+      pruefbar_auf: [home, offer, product, pricing]
+      begriffe:
+        - '(kostenlose[srn]?|kostenfreie[srn]?|unverbindliche[srn]?) (Erstgespräch|Erstberatung|Beratungsgespräch|Beratung|Potenzialanalyse|Analyse|Demo|Workshop)'
+        - 'free (consultation|discovery call|workshop|assessment)'
+    - key: foerdermittel
+      label: Positionierung über Fördermittel
+      art: vertriebsansatz
+      pruefbar_auf: [home, offer, product, pricing]
+      begriffe:
+        - 'förderfähig'
+        - 'Fördermittel(beratung)?'
+        - 'go-digital'
+        - 'Digital Jetzt'
+        - 'BAFA[- ]?(Förderung|gefördert)'
+        - 'bis zu \d{2} ?% (Förderung|Zuschuss|gefördert)'
+    - key: erfolgsgarantie
+      label: Erfolgsbasierte Vergütung oder Garantie
+      art: vertriebsansatz
+      pruefbar_auf: [home, offer, product, pricing]
+      begriffe:
+        - 'Geld[- ]zurück([- ]Garantie)?'
+        - 'erfolgsbasiert(e[rn]?)?( Vergütung)?'
+        - 'Erfolgsgarantie'
+        - 'performance[- ]based'
+        - 'Ergebnisgarantie'
+
+    # --- Zielgruppen ----------------------------------------------------------------
+    - key: zielgruppe-mittelstand
+      label: Zielgruppe Mittelstand und KMU
+      art: zielgruppe
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'KMU'
+        - 'Mittelstand'
+        - 'mittelständische[rn]? Unternehmen'
+        - 'kleine und mittlere Unternehmen'
+        - 'SMEs?'
+    - key: zielgruppe-konzern
+      label: Zielgruppe Konzerne und Großunternehmen
+      art: zielgruppe
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'Konzerne?n?'
+        - 'Großunternehmen'
+        - 'Enterprise[- ]Kunden'
+        - 'DAX[- ]?(40|Unternehmen|Konzerne?)'
+    - key: zielgruppe-oeffentlicher-sektor
+      label: Zielgruppe öffentlicher Sektor
+      art: zielgruppe
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'öffentliche[rn]? (Verwaltung|Sektor|Hand|Auftraggeber)'
+        - 'Public Sector'
+        - 'Behörden'
+
+    # --- Positionierung ---------------------------------------------------------------
+    - key: positionierung-ki-first
+      label: Positionierung als KI-first-Anbieter
+      art: positionierung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - '(KI|AI)[- ](first|native)'
+        - '(KI|AI)[- ](Agentur|Manufaktur|Schmiede)'
+    - key: positionierung-souveraenitaet
+      label: Positionierung über Datenschutz und digitale Souveränität
+      art: positionierung
+      pruefbar_auf: [home, offer, product]
+      begriffe:
+        - 'DSGVO[- ]konform(e[rn]?)?( KI| AI)?'
+        - 'digitale[rn]? Souveränität'
+        - 'souveräne[rn]? (KI|AI|Cloud)'
+        - 'On[- ]Premises?[- ](KI|AI|LLM)'
+        - '(KI|AI|Hosting) (made|hosted) in (Germany|Europe|der EU)'
