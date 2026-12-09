@@ -13,6 +13,8 @@ export type Defect =
   | 'ueberlauf'
   /** Die Schaltfläche „Bestellen“ (unterhalb des sichtbaren Bereichs) liegt nach dem Rollen unter einer fest stehenden Leiste. */
   | 'verdeckt'
+  /** Auf der Startseite liegt ein Verweis über einem anderen. */
+  | 'ueberlappung'
   /** Das Eingabefeld im Formular hat keine Beschriftung. */
   | 'beschriftung'
   /** Das gemeinsame Seitengerüst vergibt eine Kennung doppelt (betrifft jede Seite). */
@@ -84,6 +86,8 @@ export class TargetSite {
         200,
         'Startseite',
         `${d.has('text') ? '' : '<p>Willkommen im Testziel.</p>'}
+         <p>Hinweis: <a href="/formular">Zum Formular mit allen Angaben der Bestellung<br>öffnen</a> · <a href="/ansicht">Zur Ansicht</a></p>
+         ${d.has('ueberlappung') ? '<p style="position:relative"><a href="/formular">Angaben der Bestellung ändern</a><a href="/ansicht" style="position:absolute;left:0;top:0">Ansicht zeigen</a></p>' : ''}
          ${d.has('ueberlauf') ? '<div style="width:1200px;background:#eee">Breiter Inhalt</div>' : ''}
          ${d.has('verweis') ? '<p><a href="/gibt-es-nicht">Weitere Angaben</a></p>' : ''}
          ${d.has('konsole') ? '<script>throw new Error("Auswertung kaputt")</script>' : ''}

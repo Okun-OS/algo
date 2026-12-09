@@ -188,20 +188,24 @@ function probePage(): PageProbe {
     }
     return false;
   };
+  // Ein Verweis im Fließtext kann über mehrere Zeilen laufen. Maßgeblich sind dann seine Zeilenkästen: Das
+  // umschließende Rechteck überdeckt auch fremden Text dieser Zeilen und meldete sonst Überlappungen, die es nicht gibt.
+  const rectsOf = (el: Element): DOMRect[] => {
+    const rects = [...el.getClientRects()].filter((r) => r.width > 1 && r.height > 1);
+    return rects.length ? rects : [el.getBoundingClientRect()];
+  };
   const interactive = [...document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button]')].filter((el) => visible(el) && !inScroller(el));
   const scrolled = { x: window.scrollX, y: window.scrollY };
   for (const el of interactive) {
-    let r = el.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
     // Bewusst aus dem Bild geschobene Elemente (z. B. Sprungverweise, die erst mit Fokus erscheinen) liegen ganz links außerhalb.
     if (r.right > vw + 1 || (r.left < -1 && r.right > 1)) out.push({ kind: 'abgeschnitten', message: `„${label(el)}“ ragt über den Bildschirmrand hinaus.` });
     if (r.right <= 1) continue;
     // Verdeckt ist ein Bedienelement, wenn an seiner Stelle etwas anderes liegt – auch nachdem es in den sichtbaren Bereich gerollt wurde (z. B. unter einer fest stehenden Leiste).
-    if (r.top < 0 || r.bottom > window.innerHeight) {
-      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-      r = el.getBoundingClientRect();
-    }
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
+    if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const first = rectsOf(el)[0]!;
+    const cx = first.left + first.width / 2;
+    const cy = first.top + first.height / 2;
     if (cx >= 0 && cx <= vw && cy >= 0 && cy <= window.innerHeight) {
       const top = document.elementFromPoint(cx, cy);
       const wrapping = top?.closest('label');
@@ -216,15 +220,14 @@ function probePage(): PageProbe {
     const s = getComputedStyle(el);
     if (s.overflowX === 'hidden' && el.scrollWidth > el.clientWidth + 1 && s.textOverflow !== 'ellipsis') out.push({ kind: 'abgeschnitten', message: `Der Text „${label(el)}“ ist abgeschnitten.` });
   }
-  const boxes = interactive.slice(0, 200).map((el) => ({ el, r: el.getBoundingClientRect() }));
+  const boxes = interactive.slice(0, 200).map((el) => ({ el, rects: rectsOf(el) }));
+  const intersects = (x: DOMRect, y: DOMRect): boolean => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 4 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 4;
   for (let i = 0; i < boxes.length; i += 1) {
     for (let j = i + 1; j < boxes.length; j += 1) {
       const a = boxes[i]!;
       const b = boxes[j]!;
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-      const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
-      const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-      if (w > 4 && h > 4) out.push({ kind: 'ueberlappung', message: `„${label(a.el)}“ und „${label(b.el)}“ überlappen sich.` });
+      if (a.rects.some((x) => b.rects.some((y) => intersects(x, y)))) out.push({ kind: 'ueberlappung', message: `„${label(a.el)}“ und „${label(b.el)}“ überlappen sich.` });
     }
   }
   for (const el of document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea')) {

@@ -184,6 +184,15 @@ describe('Die Prüfinstanz findet jede Fehlerart', () => {
     expect(covered[0]!.message).toContain('„Bestellen“ wird von einem anderen Element verdeckt (div.leiste)');
   });
 
+  it('überlappende Verweise – ein Verweis, der über mehrere Zeilen läuft, zählt nicht dazu', async () => {
+    const { results } = await check('ueberlappung', ['start']);
+    const overlaps = failuresOf(results).filter((f) => f.kind === 'ueberlappung');
+    expect(overlaps.length).toBeGreaterThan(0);
+    // Gemeldet wird nur das überlagerte Paar. Der Hinweis darüber enthält einen Verweis über zwei Zeilen, neben
+    // dessen zweiter Zeile ein weiterer Verweis steht: Die beiden berühren sich nicht.
+    expect([...new Set(overlaps.map((f) => f.message))]).toEqual(['/: „Angaben der Bestellung ändern“ und „Ansicht zeigen“ überlappen sich.']);
+  });
+
   it('Eingabefeld ohne Beschriftung', async () => {
     const { results } = await check('beschriftung', ['start']);
     expect(failuresOf(results).find((f) => f.kind === 'beschriftung')).toMatchObject({ url: '/formular', expected: 'jedes Eingabefeld hat eine Beschriftung' });
