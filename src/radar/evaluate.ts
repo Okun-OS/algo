@@ -107,7 +107,10 @@ export interface EvaluationInputs {
 
 /**
  * Inhaltliche Eingaben ohne Abruf- und Stichtagszeitpunkte. Zwei Läufe mit derselben Datenlage
- * ergeben denselben Schlüssel, auch wenn Quellen inzwischen erneut ohne Änderung geprüft wurden.
+ * ergeben denselben Schlüssel, auch wenn Quellen inzwischen erneut geprüft wurden.
+ * Zur Datenlage einer Quelle gehört, ob sie das Merkmal zeigt – nicht die Prüfsumme der Seite und
+ * nicht der Wortlaut des Belegs: Seiten ändern sich laufend an Stellen, die das Merkmal nicht
+ * berühren, und daraus soll kein neuer Stand entstehen. Beides bleibt in den gespeicherten Eingaben.
  * Zeitreihen werden als Abstand zum Stichtag geführt, weil ihre Stützstellen mit ihm wandern.
  */
 export function materialInputs(inputs: EvaluationInputs): unknown {
@@ -117,7 +120,7 @@ export function materialInputs(inputs: EvaluationInputs): unknown {
     providers: p.providers.map((x) => ({
       domain: x.domain,
       state: x.state,
-      sources: x.sources.map((c) => ({ locator: c.locator, role: c.role, perspective: c.perspective, origin: c.origin, contentHash: c.contentHash, present: c.present, evidence: c.evidence })),
+      sources: x.sources.map((c) => ({ locator: c.locator, role: c.role, perspective: c.perspective, origin: c.origin, present: c.present })),
     })),
   });
   const series = (list: SeriesPoint[]) => list.map((x) => ({ tageZurueck: daysBack(x.asOf), zaehler: x.zaehler, nenner: x.nenner }));

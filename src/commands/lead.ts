@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { type CliContext, readInput } from '../cli.js';
-import { ENV_LABEL, STATUS_LABEL, cancelOrder, createOrder, getEvents, getOrder, getSteps, listOrders, releaseOrder, retryOrder } from '../lead/orders.js';
+import { type Db } from '../db.js';
+import { ALREADY_FINISHED, ENV_LABEL, type Order, STATUS_LABEL, cancelOrder, createOrder, getEvents, getOrder, getSteps, listOrders, releaseOrder, retryOrder } from '../lead/orders.js';
 import { type Env } from '../lead/policy.js';
 import { getProduct, listProducts, parseProduct, registerProduct } from '../lead/products.js';
 import { GLOBAL_SECRETS, createLead } from '../lead/runtime.js';
@@ -45,6 +46,15 @@ async function extension(flags: CliContext['flags'], cfg: CliContext['cfg'], db:
   if (flags['mit-pruefung'] !== true) return undefined;
   const qa = await import('../qa/service.js');
   return (worker, parts) => qa.registerQa(worker, { cfg, db, log, vault: parts.lead.vault });
+}
+
+
+/** Sucht den Auftrag zur Nummer aus der Befehlszeile. Ohne Nummer gibt es den Aufrufhinweis, sonst eine klare Meldung. */
+async function orderArg(db: Db, arg: string | undefined, usage: string): Promise<Order> {
+  if (!arg) throw new Error(`Aufruf: ${usage}`);
+  const order = await getOrder(db, arg);
+  if (!order) throw new Error(`Auftrag ${arg} gibt es nicht. Vorhandene Aufträge zeigt: okun auftrag liste`);
+  return order;
 }
 
 export const commands: Record<string, Command> = {
@@ -128,8 +138,7 @@ export const commands: Record<string, Command> = {
   },
 
   'auftrag freigeben': async ({ db, args, out }) => {
-    const order = args[0] ? await getOrder(db, args[0]) : null;
-    if (!order) throw new Error('Aufruf: okun auftrag freigeben <nr>');
+    const order = await orderArg(db, args[0], 'okun auftrag freigeben <nr>');
     await releaseOrder(db, order.id, actor());
     out(`Auftrag ${order.no} freigegeben. Der Leitagent führt ihn aus, sobald die Hintergrundaufgaben laufen.`);
   },
@@ -142,8 +151,7 @@ export const commands: Record<string, Command> = {
   },
 
   'auftrag zeigen': async ({ db, args, flags, out }) => {
-    const order = args[0] ? await getOrder(db, args[0]) : null;
-    if (!order) throw new Error('Aufruf: okun auftrag zeigen <nr>');
+    const order = await orderArg(db, args[0], 'okun auftrag zeigen <nr>');
     const steps = await getSteps(db, order.id);
     const events = await getEvents(db, order.id, 30);
     if (flags.json) return out(JSON.stringify({ auftrag: order, schritte: steps, ereignisse: events }, null, 2));
@@ -160,24 +168,23 @@ export const commands: Record<string, Command> = {
   },
 
   'auftrag fortsetzen': async ({ db, args, out }) => {
-    const order = args[0] ? await getOrder(db, args[0]) : null;
-    if (!order) throw new Error('Aufruf: okun auftrag fortsetzen <nr>');
+    const order = await orderArg(db, args[0], 'okun auftrag fortsetzen <nr>');
     await retryOrder(db, order.id, actor());
     out(`Auftrag ${order.no} wieder aufgenommen.`);
   },
 
   'auftrag abbrechen': async ({ db, args, flags, out }) => {
-    const order = args[0] ? await getOrder(db, args[0]) : null;
     const reason = str(flags.grund);
-    if (!order || !reason) throw new Error('Aufruf: okun auftrag abbrechen <nr> --grund "…"');
-    await cancelOrder(db, order.id, actor(), reason);
+    if (!reason) throw new Error('Aufruf: okun auftrag abbrechen <nr> --grund "…"');
+    const order = await orderArg(db, args[0], 'okun auftrag abbrechen <nr> --grund "…"');
+    if (!(await cancelOrder(db, order.id, actor(), reason))) throw new Error(ALREADY_FINISHED);
     out(`Auftrag ${order.no} abgebrochen.`);
   },
 
   'auftrag zuruecknehmen': async ({ cfg, db, log, args, flags, out }) => {
-    const order = args[0] ? await getOrder(db, args[0]) : null;
     const reason = str(flags.grund);
-    if (!order || !reason) throw new Error('Aufruf: okun auftrag zuruecknehmen <nr> --grund "…"');
+    if (!reason) throw new Error('Aufruf: okun auftrag zuruecknehmen <nr> --grund "…"');
+    const order = await orderArg(db, args[0], 'okun auftrag zuruecknehmen <nr> --grund "…"');
     const lead = await createLead(cfg, db, log);
     const plan = await lead.agent.rollbackRelease(order.id, actor(), reason);
     out(`Projekt:  ${plan.project}`);

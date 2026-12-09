@@ -2,6 +2,7 @@ import { type FastifyReply, type FastifyRequest } from 'fastify';
 import { many, maybeOne } from '../../db.js';
 import { describeOffer } from '../../lead/guard.js';
 import {
+  ALREADY_FINISHED,
   type Approval,
   ENV_LABEL,
   type Handover,
@@ -321,7 +322,8 @@ export function registerOrderRoutes(web: Web): void {
   change('abbrechen', 'auftraege.abbrechen', async (order, req, user) => {
     const reason = String((req.body as { grund?: string }).grund ?? '').trim().slice(0, 300);
     if (!reason) throw new Error('Bitte einen Grund für den Abbruch angeben.');
-    await cancelOrder(db, order.id, user.email, reason);
+    // Die Seite kann einen älteren Stand zeigen: Ist der Auftrag inzwischen fertig, wird nichts als abgebrochen gemeldet.
+    if (!(await cancelOrder(db, order.id, user.email, reason))) throw new Error(ALREADY_FINISHED);
     return 'Auftrag abgebrochen.';
   });
 

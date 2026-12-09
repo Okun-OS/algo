@@ -8,6 +8,7 @@ import { dataGaps, marketOverview, radarCounts, recommendations, sourceStatus } 
 import { loadLatestRuleset, loadRulesetFile, unconfirmedParameters } from '../radar/rules.js';
 import { createRadar } from '../radar/runtime.js';
 import { backfillSource } from '../radar/wayback.js';
+import { PHASE_LABEL } from '../web/labels.js';
 
 type Command = (ctx: CliContext) => Promise<number | void>;
 
@@ -170,7 +171,7 @@ export const commands: Record<string, Command> = {
     out();
     table(
       out,
-      ['Merkmal', 'Anbieter', 'Anteil', '95-%-Intervall', 'Vorperiode', 'Trend', 'Phase', 'Datenbasis', 'Entscheidung'],
+      ['Merkmal', 'Anbieter', 'Anteil', '95-%-Intervall', 'Vorperiode', 'Trend', 'Stufe', 'Datenbasis', 'Entscheidung'],
       rows
         .sort((a, b) => (b.result.verbreitung.anteil ?? -1) - (a.result.verbreitung.anteil ?? -1))
         .map((r) => {
@@ -182,7 +183,7 @@ export const commands: Record<string, Command> = {
             v.intervall95 ? `${pct(v.intervall95[0])} – ${pct(v.intervall95[1])}` : '–',
             v.vorperiode.nenner > 0 ? `${v.vorperiode.zaehler}/${v.vorperiode.nenner}` : '–',
             v.trend,
-            v.phase,
+            PHASE_LABEL[v.phase] ?? v.phase,
             v.belastbarkeit,
             `${r.result.entscheidung.ausgabe}${r.result.entscheidung.vorlaeufig ? ' (vorläufig)' : ''}`,
           ];

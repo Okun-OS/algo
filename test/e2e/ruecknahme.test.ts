@@ -78,6 +78,16 @@ describe('Rücknahme eines Releases über die Oberfläche', () => {
     expect((await viewer.post(`/auftraege/${no}/ruecknahme`, { grund: 'Fehler in der Berechnung', hash: 'x' })).status).toBe(403);
   });
 
+  it('meldet keinen Abbruch, wenn der Auftrag bereits abgeschlossen ist', async () => {
+    // Eine noch offene Seite kann das Formular zum Abbrechen zeigen, obwohl der Auftrag inzwischen fertig ist.
+    const operator = await site.loggedIn('operator');
+    const late = await operator.postAndFollow(`/auftraege/${no}/abbrechen`, { grund: 'Seite war noch offen' });
+    expect(late.body).toContain('Der Auftrag ist inzwischen abgeschlossen oder abgebrochen; es wurde nichts geändert.');
+    expect(late.body).not.toContain('Auftrag abgebrochen.');
+    expect((await site.t.db.query<{ status: string }>('select status from orders where id = $1', [orderId])).rows[0]!.status).toBe('done');
+    expect((await site.t.db.query(`select 1 from audit_event where action = 'auftrag.abbrechen' and subject_id = $1`, [orderId])).rowCount).toBe(0);
+  });
+
   it('zeigt Projekt, konkrete Änderung und Rückweg und ändert ohne Bestätigung des angezeigten Stands nichts', async () => {
     const operator = await site.loggedIn('operator');
     const page = await operator.get(`/auftraege/${no}/ruecknahme`);

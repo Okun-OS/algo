@@ -199,7 +199,10 @@ export class LeadAgent {
       }
       if (step.status === 'waiting_user') {
         const ho = await maybeOne<Handover>(db, 'select * from handover where step_id = $1 order by opened_at desc limit 1', [step.id]);
-        if (ho?.status === 'cancelled') return cancelOrder(db, order.id, ho.returned_by ?? 'nutzer', `Übergabe abgebrochen: ${ho.action}`);
+        if (ho?.status === 'cancelled') {
+          await cancelOrder(db, order.id, ho.returned_by ?? 'nutzer', `Übergabe abgebrochen: ${ho.action}`);
+          return;
+        }
         if (ho && (ho.status === 'open' || ho.status === 'user_controlling')) {
           if (!ho.browser_session_id || (await this.deps.browser.isAlive(ho.browser_session_id))) return this.setOrder(order, 'waiting_user', null);
           // Verlorene Sitzung: neuer Übergabepunkt für denselben, noch offenen Schritt.

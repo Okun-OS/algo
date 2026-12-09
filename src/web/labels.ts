@@ -21,7 +21,11 @@ export const SUFFICIENCY_LABEL: Record<string, string> = { belastbar: 'belastbar
 export const SUFFICIENCY_TONE: Record<string, Tone> = { belastbar: 'gut', eingeschraenkt: 'warn', nicht_belastbar: 'schlecht' };
 
 export const TREND_LABEL: Record<string, string> = { steigend: 'steigend', stabil: 'stabil', fallend: 'fallend', unbekannt: 'unbekannt' };
-export const PHASE_LABEL: Record<string, string> = { entstehung: 'Entstehung', wachstum: 'Wachstum', verbreitet: 'verbreitet', rueckgang: 'Rückgang', unbekannt: 'unbekannt' };
+/**
+ * Die Stufe ergibt sich aus der Höhe des Anteils (und dem Abstand zum Höchststand), nicht aus seiner Richtung.
+ * Die Regeldatei führt sie unter den Namen einer Lebensphase; angezeigt wird, was gemessen ist. Die Richtung steht im Trend.
+ */
+export const PHASE_LABEL: Record<string, string> = { entstehung: 'gering', wachstum: 'mittel', verbreitet: 'hoch', rueckgang: 'rückläufig', unbekannt: 'unbekannt' };
 
 export const SIGNAL_LABEL: Record<string, string> = {
   feature_added: 'Merkmal neu',

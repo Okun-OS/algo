@@ -142,7 +142,7 @@ export function registerRadarRoutes(web: Web): void {
             { title: '95-%-Intervall', cell: (r) => interval(r.result.verbreitung.intervall95), num: true },
             { title: 'Vorperiode', cell: (r) => (r.result.verbreitung.vorperiode.nenner > 0 ? `${r.result.verbreitung.vorperiode.zaehler} von ${r.result.verbreitung.vorperiode.nenner}` : '–'), num: true },
             { title: 'Trend', cell: (r) => TREND_LABEL[r.result.verbreitung.trend] ?? r.result.verbreitung.trend },
-            { title: 'Phase', cell: (r) => PHASE_LABEL[r.result.verbreitung.phase] ?? r.result.verbreitung.phase },
+            { title: 'Verbreitungsstufe', cell: (r) => PHASE_LABEL[r.result.verbreitung.phase] ?? r.result.verbreitung.phase },
             { title: 'Datenbasis', cell: (r) => badge(SUFFICIENCY_LABEL[r.result.verbreitung.belastbarkeit] ?? r.result.verbreitung.belastbarkeit, SUFFICIENCY_TONE[r.result.verbreitung.belastbarkeit] ?? 'neutral') },
             { title: 'Entscheidung', cell: (r) => decisionBadge(r.result.entscheidung.ausgabe, r.result.entscheidung.vorlaeufig) },
           ],
@@ -257,7 +257,7 @@ export function registerRadarRoutes(web: Web): void {
             ['Vorperiode', v.vorperiode.nenner > 0 ? `${v.vorperiode.zaehler} von ${v.vorperiode.nenner} (${fmtPct(v.vorperiode.anteil)})` : 'kein Vergleichsstand'],
             ['Identische Anbieterbasis', v.panel.anbieter > 0 ? `${v.panel.anbieter} Anbieter in beiden Zeiträumen prüfbar: ${v.panel.vorher} → ${v.panel.jetzt}` : 'keine gemeinsame Basis'],
             ['Trend', `${TREND_LABEL[v.trend] ?? v.trend}${v.trendGrundlage ? ` (Grundlage: ${v.trendGrundlage === 'zeitreihe' ? 'Zeitreihe' : 'identische Anbieterbasis'})` : ''}`],
-            ['Phase', PHASE_LABEL[v.phase] ?? v.phase],
+            ['Verbreitungsstufe', `${PHASE_LABEL[v.phase] ?? v.phase} – nach der Höhe des Anteils eingestuft; die Richtung zeigt der Trend`],
             ['Höchststand', v.hoechststand ? `${fmtPct(v.hoechststand.anteil)} am ${fmtDate(v.hoechststand.asOf)}` : null],
             ['Datenbasis', badge(SUFFICIENCY_LABEL[v.belastbarkeit] ?? v.belastbarkeit, SUFFICIENCY_TONE[v.belastbarkeit] ?? 'neutral')],
           ])}`,
@@ -307,7 +307,7 @@ export function registerRadarRoutes(web: Web): void {
             providers,
             'Im Beobachtungszeitraum wurde keine Quelle dieses Segments erfolgreich geprüft.',
           ),
-          { hint: 'Ein fehlgeschlagener Abruf ist nie ein Beleg für ein entferntes Angebot; gezählt werden nur erfolgreich geprüfte Quellen.' },
+          { hint: 'Ein fehlgeschlagener Abruf ist nie ein Beleg für ein entferntes Angebot; gezählt werden nur erfolgreich geprüfte Quellen. Belege und Prüfzeitpunkte zeigen die Lage, mit der dieser Stand entstanden ist. Ändert sich eine Seite, ohne dass ein Merkmal hinzukommt oder entfällt, wird der Stand nur bestätigt; die jüngste Prüfung jeder Quelle steht unter „Quellen“.' },
         )}
         ${section(
           'Quellenlage',
@@ -374,7 +374,20 @@ export function registerRadarRoutes(web: Web): void {
     const hidden = all.length - rows.length;
     const products = await listProducts(db);
     const canAct = web.user(req).role !== 'viewer';
-    const orderNo = new Map((await many<{ id: string; no: number }>(db, `select id, no from orders where id = any($1::uuid[])`, [all.map((r) => r.order_id).filter(Boolean)])).map((o) => [o.id, o.no]));
+    const linked = new Map(
+      (await many<{ id: string; no: number; status: string; recommendation_id: string | null }>(db, `select id, no, status, recommendation_id from orders where id = any($1::uuid[])`, [all.map((r) => r.order_id).filter(Boolean)])).map((o) => [o.id, o]),
+    );
+    const offer = (r: (typeof all)[number]) =>
+      !canAct || r.decision === 'nicht_bewertbar' || r.decision === 'zurueckstellen'
+        ? '–'
+        : products.length === 0
+          ? html`<span class="klein">Erst ein <a href="/produkte">Produkt registrieren</a></span>`
+          : html`<details class="inline"><summary>Auftrag anlegen</summary>
+              <form method="post" action="/empfehlungen/${r.id}/auftrag" class="formular kompakt">${csrfField(req.session!.csrf)}
+                <label>Produkt <select name="produkt">${products.map((p) => html`<option value="${p.key}">${p.name}</option>`)}</select></label>
+                <label>Ziel <select name="umgebung"><option value="acceptance">Abnahme</option><option value="production">Produktion</option></select></label>
+                <button type="submit" class="knopf">Entwurf anlegen</button>
+              </form></details>`;
     return web.page(
       req,
       reply,
@@ -391,19 +404,17 @@ export function registerRadarRoutes(web: Web): void {
             { title: 'Nächster Schritt', cell: (r) => r.next_step },
             {
               title: 'Auftrag',
-              cell: (r) =>
-                r.order_id
-                  ? html`<a href="/auftraege/${orderNo.get(r.order_id) ?? ''}">Auftrag ${orderNo.get(r.order_id) ?? ''}</a>`
-                  : !canAct || r.decision === 'nicht_bewertbar' || r.decision === 'zurueckstellen'
-                    ? '–'
-                    : products.length === 0
-                      ? html`<span class="klein">Erst ein <a href="/produkte">Produkt registrieren</a></span>`
-                      : html`<details class="inline"><summary>Auftrag anlegen</summary>
-                          <form method="post" action="/empfehlungen/${r.id}/auftrag" class="formular kompakt">${csrfField(req.session!.csrf)}
-                            <label>Produkt <select name="produkt">${products.map((p) => html`<option value="${p.key}">${p.name}</option>`)}</select></label>
-                            <label>Ziel <select name="umgebung"><option value="acceptance">Abnahme</option><option value="production">Produktion</option></select></label>
-                            <button type="submit" class="knopf">Entwurf anlegen</button>
-                          </form></details>`,
+              cell: (r) => {
+                const order = r.order_id ? linked.get(r.order_id) : undefined;
+                if (!order) return offer(r);
+                const link = html`<a href="/auftraege/${order.no}">Auftrag ${order.no}</a>`;
+                // Ein abgebrochener Auftrag sperrt die Empfehlung nicht: Sie lässt sich erneut in einen Entwurf überführen.
+                if (order.status === 'cancelled') {
+                  const again = offer(r);
+                  return html`<span class="klein">${link} wurde abgebrochen.</span>${again === '–' ? '' : html` ${again}`}`;
+                }
+                return order.recommendation_id === r.id ? link : html`${link} <span class="klein">(aus einem früheren Stand dieser Empfehlung)</span>`;
+              },
             },
           ],
           rows,

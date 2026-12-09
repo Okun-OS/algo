@@ -362,5 +362,24 @@ describe('Empfehlung des Radars als Auftragsentwurf', () => {
     const refused = await operator.postAndFollow(`/auftraege/${no}/freigeben`);
     expect(refused.body).toContain('Vor der Freigabe braucht der Auftrag prüfbare Abnahmekriterien.');
     expect((await db().query<{ status: string }>('select status from orders where no = $1', [no])).rows[0]!.status).toBe('draft');
+
+    // Die Liste nennt den Auftrag statt des Formulars; ein zweiter Entwurf zur selben Empfehlung entsteht nicht.
+    const linked = await operator.get('/empfehlungen');
+    expect(linked.body).toContain(`<a href="/auftraege/${no}">Auftrag ${no}</a>`);
+    expect(linked.body).not.toContain(`action="/empfehlungen/${id}/auftrag"`);
+    const twice = await operator.postAndFollow(`/empfehlungen/${id}/auftrag`, { produkt: 'simulation-portal', umgebung: 'acceptance' });
+    expect(twice.body).toContain(`Für diese Empfehlung besteht bereits Auftrag ${no}.`);
+    expect((await db().query('select 1 from orders where recommendation_id = $1', [id])).rowCount).toBe(1);
+
+    // Nach dem Abbruch nennt die Liste den abgebrochenen Auftrag und bietet das Anlegen wieder an.
+    await cancelOrder(db(), order.id, site.email('operator'), 'Test beendet');
+    const cancelled = await operator.get('/empfehlungen');
+    expect(cancelled.body).toContain(`<a href="/auftraege/${no}">Auftrag ${no}</a> wurde abgebrochen.`);
+    expect(cancelled.body).toContain(`action="/empfehlungen/${id}/auftrag"`);
+    expect((await viewer.get('/empfehlungen')).body).toContain(`Auftrag ${no}</a> wurde abgebrochen.`);
+    const second = await operator.post(`/empfehlungen/${id}/auftrag`, { produkt: 'simulation-portal', umgebung: 'acceptance' });
+    const secondNo = Number(/^\/auftraege\/(\d+)$/.exec(second.location ?? '')?.[1]);
+    expect(secondNo).toBeGreaterThan(no);
+    expect((await operator.get('/empfehlungen')).body).toContain(`<a href="/auftraege/${secondNo}">Auftrag ${secondNo}</a>`);
   });
 });

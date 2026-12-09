@@ -44,7 +44,7 @@ interface LatestEvaluation {
 
 /**
  * Bewertet alle Merkmale je Segment und Bereich zum Stichtag. Ein neuer Stand entsteht nur,
- * wenn sich die Datenlage oder die Regelversion geändert hat, wenn dieselbe Datenlage zum neuen
+ * wenn sich die Datenlage (siehe materialInputs) oder die Regelversion geändert hat, wenn dieselbe Datenlage zum neuen
  * Stichtag zu einer anderen Entscheidung führt (z. B. weil Abschlüsse aus dem Zeitraum fallen)
  * oder wenn der letzte Stand älter als die Auffrischungsfrist ist. Er verweist auf seinen
  * Vorgänger; frühere Stände bleiben unverändert. Sonst wird der bestehende Stand bestätigt.
@@ -119,10 +119,20 @@ export async function evaluateAll(deps: { db: Db; ruleset: LoadedRuleset; log: L
           );
           out.created += 1;
           if (backtest) return;
+          // Ein Auftrag, der noch nicht abgeschlossen ist, bleibt mit der Empfehlung verbunden, wenn sie
+          // einen neuen Stand bekommt. Sonst würde die Liste denselben Auftrag ein zweites Mal anbieten.
+          const carried = await maybeOne<{ order_id: string }>(
+            q,
+            `select r.order_id from recommendation r join orders o on o.id = r.order_id
+             where r.status = 'open' and r.feature_key = $1 and r.segment = $2 and r.area is not distinct from $3
+               and o.status not in ('done', 'cancelled')
+             order by r.created_at desc limit 1`,
+            [feature.key, segment, area],
+          );
           const rec = await one<{ id: string }>(
             q,
-            `insert into recommendation (evaluation_id, feature_key, segment, area, decision, next_step, relevance, evidence_strength, preliminary)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+            `insert into recommendation (evaluation_id, feature_key, segment, area, decision, next_step, relevance, evidence_strength, preliminary, order_id)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
             [
               evaluation.id,
               feature.key,
@@ -133,6 +143,7 @@ export async function evaluateAll(deps: { db: Db; ruleset: LoadedRuleset; log: L
               result.okun.relevanz,
               result.belegstaerke.klasse,
               result.entscheidung.vorlaeufig,
+              carried?.order_id ?? null,
             ],
           );
           out.recommendations += 1;
