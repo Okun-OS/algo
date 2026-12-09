@@ -1,0 +1,98 @@
+# Lokale Einrichtung mit Docker (Vorschlag): PostgreSQL 16 und die Anwendung aus dem Dockerfile.
+# Stand: in der Entwicklungsumgebung nicht ausgeführt (dort läuft kein Docker).
+#
+#   docker compose up --build -d              Datenbank, Migration, Oberfläche mit Hintergrundaufgaben
+#   docker compose --profile pruefung up -d   zusätzlich die Prüfinstanz als eigener Dienst
+#   docker compose logs -f app                Protokoll verfolgen
+#   docker compose down                       anhalten; die Daten bleiben in den Volumes (mit -v werden sie gelöscht)
+#
+# Die Oberfläche ist danach unter http://127.0.0.1:8080 erreichbar. Eigene Werte (erstes Verwaltungskonto,
+# Schlüssel der Schnittstellen, Testkonten der Prüfinstanz) stehen in einer Datei .env neben dieser Datei
+# (Vorlage: .env.example); ohne sie gelten die Vorgaben unten. Voraussetzung: Docker Compose ab 2.24.
+#
+# Gedacht für den eigenen Rechner: lokale Umgebung (OKUN_ENV=local), Datenbank und Oberfläche sind nur über
+# 127.0.0.1 erreichbar, das Datenbankkennwort ist eine Vorgabe und kein Geheimnis.
+
+name: okun-intelligence
+
+x-anwendung: &anwendung
+  image: okun-intelligence:lokal
+  build:
+    context: .
+    args:
+      OKUN_VERSION: ${OKUN_VERSION:-lokal}
+  env_file:
+    - path: .env
+      required: false
+  # Die Werte unter „environment“ gelten im Container immer – auch wenn .env für die Arbeit ohne Docker andere nennt.
+  environment: &umgebung
+    DATABASE_URL: postgres://okun:${POSTGRES_PASSWORD:-okun}@db:5432/okun
+    NODE_ENV: production
+    HOST: 0.0.0.0
+    PORT: 8080
+    OKUN_DATA_DIR: /data
+    OKUN_CHROMIUM_PATH: /usr/local/bin/okun-chromium
+  volumes:
+    - daten:/data
+  # Beim Anhalten erhalten laufende Anfragen und Hintergrundaufgaben zusammen bis zu rund elf Sekunden.
+  stop_grace_period: 30s
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: okun
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-okun}
+      POSTGRES_DB: okun
+    ports:
+      # Auch Entwicklung und Tests ohne Docker können diese Datenbank nutzen (siehe README.md).
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - datenbank:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U okun -d okun']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # Läuft einmal vor der Anwendung und endet: Das Programm migriert beim Start nicht von selbst.
+  migration:
+    <<: *anwendung
+    command: ['node', 'dist/cli.js', 'migrate']
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: 'no'
+
+  app:
+    <<: *anwendung
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    ports:
+      - '127.0.0.1:8080:8080'
+
+  # Prüfinstanz als eigener Dienst (nur mit --profile pruefung). Ohne sie bleiben angeforderte Prüfläufe
+  # in der Warteschlange, weil „serve --mit-worker“ keine Prüfläufe ausführt.
+  pruefung:
+    <<: *anwendung
+    profiles: [pruefung]
+    command: ['node', 'dist/cli.js', 'qa', 'dienst']
+    environment:
+      <<: *umgebung
+      # Läufe gegen die lokale Umgebung prüfen die Anwendung im Nachbarcontainer. Dafür bleibt OKUN_BASE_URL
+      # in .env leer: Sonst nimmt die Anwendung Eingaben nur von der dort genannten Adresse an.
+      OKUN_BASE_URL: http://app:8080
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+volumes:
+  datenbank:
+  daten:

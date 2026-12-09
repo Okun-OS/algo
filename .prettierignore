@@ -1,0 +1,18 @@
+# Erzeugtes und Laufzeitdaten
+dist/
+coverage/
+node_modules/
+var/
+tmp/
+daten/
+package-lock.json
+
+# Von Hand gesetzter Bestand (bewusst lange Zeilen): Prettier würde die meisten Dateien umschreiben.
+# `npm run format` lässt ihn deshalb unberührt. Eine einheitliche Formatierung des Bestands wäre eine
+# eigene, bewusste Umstellung in einem eigenen Commit (siehe docs/OFFENE_PUNKTE.md).
+src/
+test/
+qa/
+rules/
+migrations/
+produkte/

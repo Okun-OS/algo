@@ -1,0 +1,103 @@
+# Automatische Prüfungen bei jedem Push und für Pull Requests.
+#
+# Stand: Typprüfung, Lint, Tests, Build, Migration und Abdeckungsprüfung der Aufgabe „pruefen“ sind in der
+# Entwicklungsumgebung als einzelne Befehle gelaufen, die Installation des Browsers nur als Probelauf. Dieser
+# Ablauf selbst, der AppArmor-Schritt und die Aufgabe „image“ (Docker) sind dort nicht gelaufen.
+
+name: Prüfungen
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruefungen-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruefen:
+    name: Typprüfung, Lint, Tests, Abdeckung
+    # Pull Requests aus dem eigenen Repository prüft bereits der Push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: okun
+          POSTGRES_PASSWORD: okun
+          POSTGRES_DB: okun_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U okun -d okun_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      # Die Tests legen je Datei ein eigenes Schema an; die Kommandozeile nutzt danach das Schema public.
+      TEST_DATABASE_URL: postgres://okun:okun@127.0.0.1:5432/okun_test
+      DATABASE_URL: postgres://okun:okun@127.0.0.1:5432/okun_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Abhängigkeiten installieren
+        run: npm ci
+      - name: Chromium für Playwright installieren
+        run: npx playwright install --with-deps chromium
+      - name: Sandbox von Chromium zulassen
+        # Ubuntu ab 23.10 sperrt die Namensräume, die Chromium als Nicht-root-Nutzer für seine Sandbox braucht;
+        # der Browser des Leitagenten startet in den Tests sonst nicht („No usable sandbox“).
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Typprüfung
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Abdeckung des Prüfkatalogs
+        run: |
+          npx tsx src/cli.ts migrate
+          npx tsx src/cli.ts qa abdeckung
+
+  image:
+    name: Image bauen und starten
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Image bauen, Datenbank, Migration und Anwendung starten
+        run: docker compose up --build --detach
+      - name: Auf die Oberfläche warten
+        run: |
+          for versuch in $(seq 1 60); do
+            if curl --fail --silent --max-time 5 http://127.0.0.1:8080/healthz; then exit 0; fi
+            sleep 2
+          done
+          echo "Die Oberfläche hat nicht geantwortet." >&2
+          exit 1
+      - name: Browser und Kommandozeile im Container prüfen
+        run: |
+          docker compose exec -T app /usr/local/bin/okun-chromium --headless --dump-dom about:blank
+          docker compose exec -T app node dist/cli.js qa abdeckung
+      - name: Protokoll bei Fehlern
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Aufräumen
+        if: always()
+        run: docker compose down --volumes

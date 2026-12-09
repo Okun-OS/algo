@@ -1,0 +1,14 @@
+# Zuerst alles ausschließen, dann nur aufnehmen, was der Build braucht. So gelangen weder Zugangswerte
+# (.env), reale Stammdaten (daten/) noch Laufzeitdaten (var/) in den Build-Kontext oder in ein Image –
+# auch dann nicht, wenn später neue Dateien dazukommen.
+*
+
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!scripts
+!src
+!migrations
+!rules
+!qa
