@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { type Config } from '../config.js';
-import { type Simulation } from '../sim/runtime.js';
 import { type Db } from '../db.js';
+import { createQaGateway } from '../qa/service.js';
+import { type Simulation } from '../sim/runtime.js';
 import { type Log } from '../util/log.js';
 import { SecretValue } from '../util/redact.js';
 import { BrowserHost } from './browser.js';
@@ -87,6 +88,8 @@ export async function createLead(cfg: Config, db: Db, log: Log, overrides: Parti
     flows: DEFAULT_FLOWS,
     fetchImpl: fetch,
     limits: DEFAULT_LIMITS,
+    // Erneute Prüfung durch die Prüfinstanz; die Läufe führt deren Dienst aus („okun qa dienst“ bzw. „--mit-pruefung“).
+    qa: createQaGateway({ cfg, db }),
     ...overrides,
   };
   let simulation: Simulation | null = null;

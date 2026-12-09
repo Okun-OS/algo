@@ -1,0 +1,210 @@
+# Leitagent: Aufträge, Freigaben und Übergaben.
+# Die vollständigen Abläufe laufen mit Simulationsprodukten (nachgebildete Anbieter, keine echten Zugänge,
+# Buchungen oder Kosten) und einem Testkonto: nur dort, wo die Simulation eingeschaltet ist (Abnahme, lokal).
+# Die Zahlungsregel gilt auch hier: Kein Prüffall bucht – die Übergabe wird abgebrochen statt bezahlt.
+faelle:
+  - id: auftraege-liste
+    titel: Auftragsliste zeigt Aufträge mit Status und filtert auf offene
+    funktionen: [auftraege.liste]
+    konto: lesen
+    schritte:
+      - oeffne: /auftraege
+      - erwarte_sichtbar: { auswahl: 'h1:has-text("Aufträge")' }
+      - erwarte_nicht_sichtbar: { link: Auftrag anlegen }
+      - klick: { link: Nur offene }
+      - erwarte_url: /auftraege?status=offen
+      - klick: { link: Alle anzeigen }
+      - erwarte_url: '~^/auftraege$'
+
+  - id: auftrag-formular
+    titel: Formular „Auftrag anlegen“ zeigt Zielprojekt, Umgebung, Art, Ziel und Abnahmekriterien
+    funktionen: [auftraege.anlegen]
+    konto: bearbeitung
+    schritte:
+      - oeffne: /auftraege
+      - klick: { link: Auftrag anlegen }
+      - erwarte_url: /auftraege/neu
+      - erwarte_sichtbar: { auswahl: 'select#produkt' }
+      - erwarte_sichtbar: { auswahl: 'select#umgebung' }
+      - erwarte_sichtbar: { auswahl: 'select#art' }
+      - erwarte_sichtbar: { auswahl: 'textarea#kriterien' }
+      - erwarte_sichtbar: { knopf: Entwurf anlegen }
+
+  - id: auftrag-lesekonto-gesperrt
+    titel: Ein Lesekonto kann keinen Auftrag anlegen
+    funktionen: [auftraege.anlegen, allgemein.fehlerseiten]
+    konto: lesen
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /auftraege/neu
+      - erwarte_status: 403
+      - erwarte_text: Für diese Funktion fehlt deinem Konto die Berechtigung
+      - klick: { link: Zur Übersicht }
+      - erwarte_url: /
+
+  - id: auftrag-entwurf
+    titel: Entwurf anlegen, bearbeiten und verwerfen
+    funktionen: [auftraege.anlegen, auftraege.bearbeiten, auftraege.detail, auftraege.abbrechen]
+    konto: bearbeitung
+    schreibend: true
+    umgebungen: [acceptance, local]
+    erwartet: Der Auftrag entsteht als Entwurf mit Testdaten-Kennzeichen, lässt sich bearbeiten und endet nach dem Verwerfen als abgebrochen.
+    schritte:
+      - oeffne: /auftraege/neu
+      - waehle: { auswahl: '#produkt', wert: 'Simulation · Tarifgrenze' }
+      - waehle: { auswahl: '#art', wert: setup }
+      - fuelle: { auswahl: '#titel', wert: 'Prüfinstanz $lauf: Entwurf' }
+      - fuelle: { auswahl: '#ziel', wert: 'Entwurf der Prüfinstanz – wird nicht ausgeführt.' }
+      - klick: { knopf: Entwurf anlegen }
+      - erwarte_url: '~^/auftraege/\d+$'
+      - erwarte_text: Entwurf für Auftrag
+      - erwarte_text: Testdaten der Prüfinstanz
+      - fuelle: { auswahl: '#ziel', wert: 'Entwurf der Prüfinstanz – bearbeitet.' }
+      - klick: { knopf: Entwurf speichern }
+      - erwarte_text: Entwurf gespeichert.
+      - erwarte_text: Entwurf der Prüfinstanz – bearbeitet.
+      - klick: { knopf: Entwurf verwerfen }
+      - erwarte_text: Auftrag abgebrochen.
+      - erwarte_sichtbar: { auswahl: '#auftrag-stand .marke:has-text("Abgebrochen")' }
+
+  - id: auftrag-pflichtangaben
+    titel: Ein Entwicklungsauftrag ohne Abnahmekriterien wird mit einer Meldung abgewiesen
+    funktionen: [auftraege.anlegen]
+    konto: bearbeitung
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    erwartet: Das Formular bleibt mit den Eingaben stehen und nennt den fehlenden Abschnitt.
+    schritte:
+      - oeffne: /auftraege/neu
+      - waehle: { auswahl: '#produkt', wert: 'Simulation · Tarifgrenze' }
+      - waehle: { auswahl: '#art', wert: development }
+      - fuelle: { auswahl: '#titel', wert: 'Prüfinstanz $lauf: ohne Kriterien' }
+      - fuelle: { auswahl: '#ziel', wert: 'Darf nicht angelegt werden.' }
+      - klick: { knopf: Entwurf anlegen }
+      - erwarte_status: 422
+      - erwarte_sichtbar: { auswahl: '.hinweis-schlecht[role="alert"]' }
+      - erwarte_text: Abnahmekriterien
+
+  - id: auftrag-zahlungsgrenze
+    titel: Auftrag pausiert vor der Buchung; Fenster übernehmen, zurückgeben, Übergabe abbrechen
+    funktionen: [auftraege.freigeben, auftraege.detail, uebergabe.ansicht, uebergabe.uebernehmen, uebergabe.liveansicht, uebergabe.zurueckgeben, uebergabe.abbrechen, produkte.simulation]
+    konto: bearbeitung
+    schreibend: true
+    umgebungen: [acceptance, local]
+    erwartet: Der Leitagent hält vor der Buchung an und nennt Projekt, Anbieter, Aktion und Preis. Nach Übernahme und Rückgabe ohne Buchung entsteht ein neuer Übergabepunkt; der Abbruch beendet den Auftrag ohne Buchung.
+    schritte:
+      - oeffne: /produkte/simulation-tarif
+      - klick: { knopf: Simulation zurücksetzen }
+      - erwarte_text: 'Simulation zurückgesetzt: Die nachgebildeten Anbieter beginnen neu.'
+      - oeffne: /auftraege/neu
+      - waehle: { auswahl: '#produkt', wert: 'Simulation · Tarifgrenze' }
+      - waehle: { auswahl: '#art', wert: setup }
+      - fuelle: { auswahl: '#titel', wert: 'Prüfinstanz $lauf: Zahlungsgrenze' }
+      - fuelle: { auswahl: '#ziel', wert: 'Hosting der Abnahmeumgebung einrichten.' }
+      - klick: { knopf: Entwurf anlegen }
+      - erwarte_url: '~^/auftraege/\d+$'
+      - merke: { name: auftrag, aus_url: '/auftraege/(\d+)$' }
+      - klick: { knopf: Auftrag freigeben }
+      - erwarte_text: Auftrag freigegeben. Der Leitagent beginnt mit der Ausführung.
+      # Die Auftragsseite aktualisiert ihren Stand selbst.
+      - warte_auf: { auswahl: '#uebergabe', sekunden: 120 }
+      - erwarte_text: Pausiert – dein Schritt
+      - erwarte_text: Tarif HOBBY buchen
+      - erwarte_text: 5 $ monatlich
+      - klick: { knopf: Zur Übergabe }
+      - erwarte_url: '~^/uebergabe/[0-9a-f-]{36}$'
+      - erwarte_text: Pausiert vor der Aktion
+      - erwarte_text: 'Simulation · Tarifgrenze (Abnahme)'
+      - erwarte_text: Zahlung, Bestellung oder kostenpflichtiger Tarifwechsel
+      # Live-Ansicht: verbunden und mit Bild, vor der Übernahme ohne Steuerung.
+      - warte_auf: { auswahl: '[data-live][data-bild]:not([data-bild="0"])', sekunden: 30 }
+      - klick: { knopf: Fenster übernehmen }
+      - erwarte_text: Du steuerst jetzt das Fenster. Eingaben und Schritte des Agenten sind gesperrt.
+      - warte_auf: { auswahl: '[data-live][data-zustand="steuert"]', sekunden: 30 }
+      # Rückgabe ohne Buchung: Der Agent prüft den Tarif und bucht nicht selbst.
+      - klick: { knopf: 'Fertig, weiter' }
+      - erwarte_url: /auftraege/$auftrag
+      - erwarte_text: Kontrolle zurückgegeben.
+      - warte_auf: { auswahl: '#uebergabe:has-text("wartet auf Übernahme")', sekunden: 120 }
+      - klick: { knopf: Zur Übergabe }
+      - erwarte_url: '~^/uebergabe/[0-9a-f-]{36}$'
+      - klick: { knopf: Abbrechen }
+      - erwarte_url: /auftraege/$auftrag
+      - erwarte_text: Übergabe abgebrochen. Die Aktion unterbleibt.
+      - warte_auf: { auswahl: '#auftrag-stand .marke:has-text("Abgebrochen")', sekunden: 60 }
+    # Bricht der Ablauf vorher ab, bleibt kein offener Testauftrag zurück: Das Zurücksetzen bricht ihn ab.
+    aufraeumen:
+      - oeffne: /produkte/simulation-tarif
+      - klick: { knopf: Simulation zurücksetzen }
+
+  - id: auftrag-freigabe-und-zugang
+    titel: Freigabe ablehnen, wieder aufnehmen, erteilen; Zugang übergeben; Auftrag abbrechen
+    funktionen: [freigaben.entscheiden, auftraege.wiederaufnehmen, auftraege.browser, uebergabe.zugang, auftraege.abbrechen, auftraege.freigeben, produkte.simulation]
+    konto: bearbeitung
+    schreibend: true
+    umgebungen: [acceptance, local]
+    erwartet: Die Freigabe nennt Projekt, konkrete Änderung und Rückweg. Eine Ablehnung hält den Auftrag mit einem Hindernis an; nach der Freigabe pausiert er für die Anmeldung beim Anbieter und nimmt einen leeren Zugangswert nicht an.
+    schritte:
+      - oeffne: /produkte/simulation-kampagnen
+      - klick: { knopf: Simulation zurücksetzen }
+      - erwarte_text: 'Simulation zurückgesetzt: Die nachgebildeten Anbieter beginnen neu.'
+      - oeffne: /auftraege/neu
+      - waehle: { auswahl: '#produkt', wert: 'Simulation · Kampagnenauswertung' }
+      - waehle: { auswahl: '#art', wert: development }
+      - fuelle: { auswahl: '#titel', wert: 'Prüfinstanz $lauf: Freigabe' }
+      - fuelle: { auswahl: '#ziel', wert: 'Meta-Zugang für die Kampagnenauswertung einrichten.' }
+      - fuelle: { auswahl: '#kriterien', wert: 'Der Funktionstest der Abnahmeumgebung besteht.' }
+      - klick: { knopf: Entwurf anlegen }
+      - erwarte_url: '~^/auftraege/\d+$'
+      - merke: { name: auftrag, aus_url: '/auftraege/(\d+)$' }
+      - klick: { knopf: Auftrag freigeben }
+      - erwarte_text: Auftrag freigegeben. Der Leitagent beginnt mit der Ausführung.
+      - warte_auf: { auswahl: '#freigabe', sekunden: 120 }
+      - erwarte_text: Offene Freigabe
+      - erwarte_text: 'Simulation · Kampagnenauswertung (Abnahme)'
+      - erwarte_text: Konkrete Änderung
+      - erwarte_text: Rückweg
+      # Ablehnen: Der Auftrag bleibt mit einem benannten Hindernis stehen.
+      - klick: { knopf: Ablehnen }
+      - erwarte_text: Freigabe abgelehnt.
+      - warte_auf: { auswahl: '#hindernis', sekunden: 60 }
+      - klick: { knopf: Nach Behebung wieder aufnehmen }
+      - erwarte_text: Auftrag wieder aufgenommen.
+      - warte_auf: { auswahl: '#freigabe', sekunden: 120 }
+      - klick: { knopf: Freigeben }
+      - erwarte_text: Freigabe erteilt. Der Leitagent setzt den Auftrag fort.
+      - warte_auf: { auswahl: '#uebergabe', sekunden: 120 }
+      # Der Tab, in dem der Agent arbeitet, ist einsehbar.
+      - klick: { link: Browser-Sitzung des Auftrags ansehen }
+      - erwarte_url: /auftraege/$auftrag/browser
+      - erwarte_text: Das ist der Tab, in dem der Leitagent für diesen Auftrag arbeitet.
+      - klick: { knopf: Zur offenen Übergabe }
+      - erwarte_url: '~^/uebergabe/[0-9a-f-]{36}$'
+      - erwarte_text: Zugang übergeben
+      # Ein leerer Wert wird abgewiesen; hinterlegt wird nichts.
+      - fuelle: { feld: Wert, wert: '   ' }
+      - klick: { knopf: In die Ablage übernehmen }
+      - erwarte_text: Bitte den Wert eintragen.
+      - oeffne: /auftraege/$auftrag
+      - fuelle: { feld: Grund, wert: 'Prüflauf $lauf beendet' }
+      - klick: { knopf: Auftrag abbrechen }
+      - erwarte_text: Auftrag abgebrochen.
+      - erwarte_sichtbar: { auswahl: '#auftrag-stand .marke:has-text("Abgebrochen")' }
+    aufraeumen:
+      - oeffne: /produkte/simulation-kampagnen
+      - klick: { knopf: Simulation zurücksetzen }
+
+  - id: schutz-auftraege-ohne-anmeldung
+    titel: Freigaben und Übergaben lassen sich ohne Anmeldung nicht entscheiden
+    funktionen: [freigaben.entscheiden, uebergabe.zurueckgeben, uebergabe.uebernehmen, auftraege.freigeben]
+    art: schnittstelle
+    erwartet: Ohne Anmeldung antwortet jede dieser Funktionen mit HTTP 401 und verändert nichts.
+    schritte:
+      - anfrage: { methode: POST, pfad: /freigaben/00000000-0000-4000-8000-000000000000 }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /uebergabe/00000000-0000-4000-8000-000000000000/fertig }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /uebergabe/00000000-0000-4000-8000-000000000000/uebernehmen }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /auftraege/1/freigeben }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }

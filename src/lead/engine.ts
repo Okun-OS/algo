@@ -329,10 +329,10 @@ export class LeadAgent {
     }
     await db.tx(async (q) => {
       await q.query('update orders set fix_attempts = fix_attempts + 1, updated_at = now() where id = $1', [order.id]);
-      // Einrichtungsschritte bleiben erledigt; sie gleichen ohnehin nur ab. Neu laufen Umsetzung, Prüfungen, Deployment und Abnahme.
+      // Einrichtungsschritte bleiben erledigt; sie gleichen ohnehin nur ab. Neu laufen Umsetzung, Prüfungen, Deployment, Abnahme und Nachprüfung.
       await q.query(
         `update order_step set status = 'pending', attempts = 0, state = case when id = $3 then $4::jsonb else '{}'::jsonb end, result = null, error = null, started_at = null, finished_at = null
-         where order_id = $1 and seq <= $2 and kind in ('entwicklung', 'pruefungen', 'bereitstellung', 'abnahme')`,
+         where order_id = $1 and seq <= $2 and kind in ('entwicklung', 'pruefungen', 'bereitstellung', 'abnahme', 'nachpruefung')`,
         [order.id, step.seq, first.id, JSON.stringify({ fix: { reason, context: context.slice(0, 8000) } })],
       );
       await q.query(`update approval set status = 'void' where order_id = $1 and status in ('pending', 'approved')`, [order.id]);

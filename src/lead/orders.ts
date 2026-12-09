@@ -38,7 +38,7 @@ export interface Order {
   finished_at: Date | null;
 }
 
-export type StepKind = 'entwicklung' | 'pruefungen' | 'hosting' | 'zugang' | 'variablen' | 'domain' | 'bereitstellung' | 'abnahme' | 'abschluss';
+export type StepKind = 'entwicklung' | 'pruefungen' | 'hosting' | 'zugang' | 'variablen' | 'domain' | 'bereitstellung' | 'abnahme' | 'nachpruefung' | 'abschluss';
 export type StepStatus = 'pending' | 'running' | 'waiting_approval' | 'waiting_user' | 'done' | 'skipped' | 'blocked' | 'cancelled';
 
 export interface Step {
@@ -226,7 +226,7 @@ interface PlannedStep {
 }
 
 /** Schrittfolge eines Auftrags. Produktionsaufträge durchlaufen zuerst vollständig die Abnahmeumgebung. */
-export function planSteps(order: Pick<Order, 'kind' | 'target_env'>, product: Product): PlannedStep[] {
+export function planSteps(order: Pick<Order, 'kind' | 'target_env' | 'origin'>, product: Product): PlannedStep[] {
   const steps: PlannedStep[] = [];
   if (order.kind !== 'setup') {
     steps.push({ kind: 'entwicklung', title: 'Umsetzung durch Claude Code im Auftragsbranch', params: {} });
@@ -243,6 +243,10 @@ export function planSteps(order: Pick<Order, 'kind' | 'target_env'>, product: Pr
     steps.push({ kind: 'domain', title: `Adresse und Domain einrichten (${label})`, params: { env } });
     steps.push({ kind: 'bereitstellung', title: `Deployment (${label})`, params: { env } });
     steps.push({ kind: 'abnahme', title: `Deployment-Status, HTTPS und Funktionstest prüfen (${label})`, params: { env } });
+    // Fehler aus der Prüfinstanz: Die Korrektur wird in der Abnahme und danach auf der veröffentlichten Version erneut geprüft (§11).
+    if (order.origin === 'qa' && order.kind !== 'setup') {
+      steps.push({ kind: 'nachpruefung', title: env === 'production' ? 'Betroffene Prüfung auf der veröffentlichten Version wiederholen' : 'Korrektur durch die Prüfinstanz prüfen (Abnahme)', params: { env } });
+    }
   }
   steps.push({ kind: 'abschluss', title: 'Abschlussbericht', params: {} });
   return steps;

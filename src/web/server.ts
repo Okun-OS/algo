@@ -25,7 +25,10 @@ declare module 'fastify' {
     offen?: boolean;
     /** Mindestrolle (Standard: jede angemeldete Person). */
     rolle?: Role;
-    /** Für Testkonten der Prüfinstanz gesperrt. */
+    /**
+     * In der Produktion für Testkonten der Prüfinstanz gesperrt: Die Funktion verändert echte Daten. In der
+     * Abnahmeumgebung und lokal prüft die Prüfinstanz sie mit Testkonten (§11).
+     */
     ohneTestkonto?: boolean;
   }
 }
@@ -48,6 +51,8 @@ export interface Web extends WebDeps {
   /** Führt eine Aktion aus und leitet zurück; Fehler erscheinen als Hinweis auf der Zielseite. */
   act(reply: FastifyReply, backTo: string, fn: () => Promise<string | void | { message: string; back: string }>): Promise<FastifyReply>;
   user(req: FastifyRequest): User;
+  /** Testkonto in der Produktion: Funktionen, die echte Daten verändern, sind gesperrt. */
+  testLocked(user: Pick<User, 'is_test_account'>): boolean;
   /** Prüft, ob die Anmeldung der Anfrage noch besteht (für lang laufende Verbindungen wie die Live-Ansicht). */
   sessionAlive(req: FastifyRequest, touch: boolean): Promise<boolean>;
   /** Registrierte Routen mit Funktionsschlüssel (Grundlage der Abdeckungsprüfung). */
@@ -117,10 +122,11 @@ export async function buildServer(deps: WebDeps): Promise<Web> {
       return reply.code(401).send({ fehler: 'Anmeldung erforderlich.' });
     }
     const { user } = req.session;
-    const forbidden = (config.rolle && RANK[user.role] < RANK[config.rolle]) || (config.ohneTestkonto && user.is_test_account);
+    const testLocked = Boolean(config.ohneTestkonto) && web.testLocked(user);
+    const forbidden = (config.rolle && RANK[user.role] < RANK[config.rolle]) || testLocked;
     if (forbidden) {
       if (req.ws || req.url.startsWith('/api/')) return reply.code(403).send({ fehler: 'Für diese Funktion fehlt die Berechtigung.' });
-      return web.page(req, reply, 'Keine Berechtigung', html`<p>Für diese Funktion fehlt deinem Konto die Berechtigung${config.ohneTestkonto && user.is_test_account ? ' (Testkonten der Prüfinstanz sind hier gesperrt)' : ''}.</p><p><a href="/">Zur Übersicht</a></p>`, 403);
+      return web.page(req, reply, 'Keine Berechtigung', html`<p>Für diese Funktion fehlt deinem Konto die Berechtigung${testLocked ? ' (Testkonten der Prüfinstanz sind hier in der Produktion gesperrt)' : ''}.</p><p><a href="/">Zur Übersicht</a></p>`, 403);
     }
     // Schreibende Aufrufe gelten nur mit dem Formularschutz der Sitzung.
     if (req.method !== 'GET' && req.method !== 'HEAD' && !req.ws) {
@@ -155,6 +161,9 @@ export async function buildServer(deps: WebDeps): Promise<Web> {
     user(req) {
       if (!req.session) throw new Error('Anmeldung erforderlich.');
       return req.session.user;
+    },
+    testLocked(user) {
+      return user.is_test_account && cfg.OKUN_ENV === 'production';
     },
     async sessionAlive(req, touch) {
       return (await readSession(db, req.cookies[sessionCookie], touch)) !== null;
@@ -228,7 +237,9 @@ export async function buildServer(deps: WebDeps): Promise<Web> {
   app.get('/anmelden', { config: { offen: true, funktion: 'anmeldung' } }, async (req, reply) => {
     const weiter = localPath((req.query as { weiter?: string }).weiter);
     if (req.session) return reply.redirect(weiter, 303);
-    const pre = randomBytes(18).toString('base64url');
+    // Ein bereits ausgegebenes Formular bleibt gültig, wenn die Seite erneut geladen wird (zweiter Tab, Zurück-Taste).
+    const known = req.cookies.okun_vor;
+    const pre = known && /^[A-Za-z0-9_-]{24}$/.test(known) ? known : randomBytes(18).toString('base64url');
     reply.setCookie('okun_vor', pre, { ...cookieOptions, maxAge: 1800 });
     return web.page(
       req,

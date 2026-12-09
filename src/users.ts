@@ -59,6 +59,11 @@ export interface NewUser {
   role: Role;
   password: string;
   isTestAccount?: boolean;
+  /**
+   * Testkonto mit Verwaltungsrechten zulassen: nur außerhalb der Produktion, damit die Prüfinstanz die
+   * Verwaltungsfunktionen in der Abnahmeumgebung prüfen kann.
+   */
+  allowAdminTestAccount?: boolean;
 }
 
 /** Legt ein Konto an oder setzt Rolle, Namen und Kennwort eines bestehenden Kontos neu. */
@@ -68,8 +73,8 @@ export async function upsertUser(q: Queryable, input: NewUser): Promise<User> {
   if (!ROLES.includes(input.role)) throw new Error(`Unbekannte Rolle: ${String(input.role)}`);
   const problem = validatePassword(input.password);
   if (problem) throw new Error(problem);
-  // Testkonten der Prüfinstanz erhalten nie Verwaltungsrechte.
-  if (input.isTestAccount && input.role === 'admin') throw new Error('Testkonten erhalten keine Verwaltungsrechte.');
+  // Testkonten der Prüfinstanz erhalten in der Produktion nie Verwaltungsrechte.
+  if (input.isTestAccount && input.role === 'admin' && !input.allowAdminTestAccount) throw new Error('Testkonten erhalten in der Produktion keine Verwaltungsrechte.');
   const hash = await hashPassword(input.password);
   const user = await one<User>(
     q,

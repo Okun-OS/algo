@@ -17,10 +17,14 @@ export interface ServiceOptions {
   /** Abweichende Bausteine des Leitagenten (Tests, Simulation). */
   lead?: Partial<LeadDeps>;
   /** Wird mit dem Worker aufgerufen, um weitere Aufgabenarten anzumelden (z. B. die Prüfinstanz). */
-  extend?: (worker: Worker, parts: { lead: Lead; radar: Radar }) => void | Promise<void>;
+  extend?: (worker: Worker, parts: { lead: Lead; radar: Radar }) => void | Stoppable | Promise<void | Stoppable>;
   tickSeconds?: number;
   /** Abfrageabstand der Warteschlange in Millisekunden (Tests). */
   pollMs?: number;
+}
+
+export interface Stoppable {
+  stop(): void | Promise<void>;
 }
 
 export interface Service {
@@ -54,12 +58,13 @@ export async function startService(cfg: Config, db: Db, log: Log, opts: ServiceO
   let web: Web | null = null;
   let address: string | null = null;
   let timer: NodeJS.Timeout | null = null;
+  let extension: Stoppable | null = null;
 
   if (opts.worker) {
     worker = new Worker(db, log, opts.pollMs ? { pollMs: opts.pollMs } : {});
     registerRadarJobs(worker, radar);
     lead.agent.registerJobs(worker);
-    await opts.extend?.(worker, { lead, radar });
+    extension = (await opts.extend?.(worker, { lead, radar })) ?? null;
     // Die Simulation läuft in dem Prozess, der die Aufträge ausführt.
     await lead.simulation?.start();
 
@@ -96,6 +101,7 @@ export async function startService(cfg: Config, db: Db, log: Log, opts: ServiceO
     address,
     async stop() {
       if (timer) clearInterval(timer);
+      await extension?.stop();
       await web?.app.close().catch(() => undefined);
       // Laufende Aufgaben erhalten kurz Zeit; was nicht fertig wird, nimmt der nächste Start wieder auf.
       if (worker) await Promise.race([worker.stop(), new Promise((r) => setTimeout(r, 8000))]);

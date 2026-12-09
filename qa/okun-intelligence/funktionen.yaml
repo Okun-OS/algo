@@ -1,0 +1,114 @@
+# Verzeichnis der unterstützten Funktionen von OKUN Intelligence. Jeder Schlüssel steht an mindestens einer
+# Route der Oberfläche (config.funktion); „okun qa abdeckung“ meldet Routen ohne Schlüssel und Funktionen
+# ohne Prüffall. Kritikalität (Vorschlag): 1 = kritisch (Teil des Rauchtests), 2 = wichtig, 3 = ergänzend.
+# „einschraenkung“ benennt, was der Katalog an einer Funktion nicht prüft – das ist gemeldete fehlende Abdeckung.
+funktionen:
+  # Zugang und Betrieb
+  - { schluessel: anmeldung, name: Anmeldung und Abmeldung, kritikalitaet: 1 }
+  - { schluessel: betrieb.zustand, name: Zustandsabfrage für Hosting und Überwachung, kritikalitaet: 1 }
+  - { schluessel: betrieb.status, name: Statusschnittstelle, kritikalitaet: 2 }
+  - schluessel: konto.kennwort
+    name: Eigenes Kennwort ändern
+    kritikalitaet: 2
+    einschraenkung: Die erfolgreiche Änderung führt der Katalog nicht aus, weil sie das Testkonto unbrauchbar machte; geprüft werden Formular und Ablehnung. Die Änderung selbst prüfen die automatischen Prüfungen des Repositorys.
+
+  - { schluessel: allgemein.fehlerseiten, name: 'Fehlerseiten (nicht gefunden, keine Berechtigung)', kritikalitaet: 3, ohne_route: true }
+
+  # Wettbewerber-Radar
+  - { schluessel: uebersicht, name: Übersicht, kritikalitaet: 1 }
+  - { schluessel: markt.uebersicht, name: Marktübersicht, kritikalitaet: 1 }
+  - { schluessel: markt.bewertung, name: Bewertung mit Datenbasis und Nachrechnen, kritikalitaet: 1 }
+  - { schluessel: markt.regeln, name: Bewertungsregeln einsehen, kritikalitaet: 2 }
+  - { schluessel: markt.neubewertung, name: Neubewertung anstoßen, kritikalitaet: 2 }
+  - { schluessel: empfehlungen.liste, name: Empfehlungen, kritikalitaet: 1 }
+  - schluessel: empfehlungen.auftrag
+    name: Auftrag aus einer Empfehlung anlegen
+    kritikalitaet: 2
+    einschraenkung: Der Ablauf braucht eine Empfehlung mit Handlungsbedarf; ob eine vorliegt, hängt vom Marktstand ab. Der Katalog prüft die Liste und den Schutz der Funktion; den Ablauf prüfen die automatischen Prüfungen des Repositorys.
+  - { schluessel: signale, name: Signale, kritikalitaet: 2 }
+  - { schluessel: quellen.status, name: Quellen und ihr Abrufstand, kritikalitaet: 2 }
+  - schluessel: quellen.abruf
+    name: Quelle sofort abrufen
+    kritikalitaet: 3
+    einschraenkung: Ein Abruf lädt die Seite eines fremden Anbieters; der Katalog löst ihn nicht aus und prüft nur den Schutz der Funktion.
+  - schluessel: quellen.kandidaten
+    name: Kandidaten neuer Anbieter prüfen
+    kritikalitaet: 3
+    einschraenkung: Bestätigen und Ausblenden brauchen einen vorliegenden Kandidaten und verändern die Marktbeobachtung; der Katalog prüft die Liste.
+  - schluessel: datenbedarf
+    name: Datenbedarf
+    kritikalitaet: 2
+    einschraenkung: „Als angefordert vermerken“ lässt sich nicht zurücknehmen; der Katalog prüft die Anzeige, nicht den Vermerk.
+  - { schluessel: importe, name: Datenimporte, kritikalitaet: 2 }
+
+  # Leitagent: Aufträge, Freigaben, Übergaben
+  - { schluessel: auftraege.liste, name: Auftragsliste, kritikalitaet: 1 }
+  - { schluessel: auftraege.anlegen, name: Auftrag anlegen, kritikalitaet: 1 }
+  - { schluessel: auftraege.detail, name: Auftrag mit Fortschritt und Protokoll, kritikalitaet: 1 }
+  - { schluessel: auftraege.bearbeiten, name: Entwurf bearbeiten, kritikalitaet: 2 }
+  - { schluessel: auftraege.freigeben, name: Auftrag freigeben, kritikalitaet: 1 }
+  - { schluessel: auftraege.abbrechen, name: Auftrag abbrechen, kritikalitaet: 2 }
+  - { schluessel: auftraege.wiederaufnehmen, name: Auftrag nach einem Hindernis wieder aufnehmen, kritikalitaet: 2 }
+  - { schluessel: auftraege.browser, name: Browser-Sitzung eines Auftrags ansehen, kritikalitaet: 2 }
+  - { schluessel: freigaben.entscheiden, name: Freigabe erteilen oder ablehnen, kritikalitaet: 1 }
+  - { schluessel: uebergabe.ansicht, name: Übergabe vor einer Zahlung oder persönlichen Aktion, kritikalitaet: 1 }
+  - { schluessel: uebergabe.uebernehmen, name: Fenster übernehmen, kritikalitaet: 1 }
+  - schluessel: uebergabe.liveansicht
+    name: Live-Ansicht des übernommenen Fensters
+    kritikalitaet: 1
+    einschraenkung: Der Katalog prüft Verbindung, Bild und Steuerzustand der Live-Ansicht; Klicks und Tastatureingaben im entfernten Fenster prüfen die automatischen Prüfungen des Repositorys.
+  - { schluessel: uebergabe.zurueckgeben, name: Kontrolle zurückgeben, kritikalitaet: 1 }
+  - { schluessel: uebergabe.abbrechen, name: Übergabe abbrechen, kritikalitaet: 2 }
+  - schluessel: uebergabe.zugang
+    name: Zugang im geschützten Feld übergeben
+    kritikalitaet: 2
+    einschraenkung: Der Katalog hinterlegt keinen Wert und prüft Formular und Ablehnung einer leeren Eingabe.
+
+  # Produkte
+  - { schluessel: produkte.liste, name: Produktliste, kritikalitaet: 2 }
+  - { schluessel: produkte.detail, name: Produkt mit Umgebungen und Variablen, kritikalitaet: 2 }
+  - { schluessel: produkte.registrieren, name: Produkt registrieren oder aktualisieren, kritikalitaet: 2 }
+  - schluessel: produkte.zugang
+    name: Zugangswert eines Produkts hinterlegen
+    kritikalitaet: 2
+    einschraenkung: Der Katalog hinterlegt keinen Wert und prüft Formular und Ablehnung einer leeren Eingabe.
+  - { schluessel: produkte.simulation, name: Simulation zurücksetzen, kritikalitaet: 3 }
+
+  # Verwaltung
+  - { schluessel: verwaltung.uebersicht, name: Verwaltung, kritikalitaet: 2 }
+  - { schluessel: verwaltung.konten, name: Konten anlegen und sperren, kritikalitaet: 2 }
+  - { schluessel: verwaltung.selbsttest, name: Selbsttest des Radars, kritikalitaet: 2 }
+  - { schluessel: verwaltung.protokoll, name: Protokoll der Handlungen, kritikalitaet: 3 }
+  - schluessel: verwaltung.betrieb
+    name: Betrieb und Hintergrundaufgaben
+    kritikalitaet: 2
+    einschraenkung: Das Wiederholen einer endgültig gescheiterten Aufgabe braucht eine solche Aufgabe; der Katalog prüft die Anzeige.
+  - schluessel: verwaltung.zugaenge
+    name: Übergreifende Zugänge
+    kritikalitaet: 2
+    einschraenkung: Der Katalog hinterlegt keinen Wert und prüft Anzeige und Ablehnung einer leeren Eingabe.
+
+  # Prüfinstanz
+  - { schluessel: pruefung.uebersicht, name: 'Prüfung – Ziele, Befunde und Läufe', kritikalitaet: 2 }
+  - schluessel: pruefung.lauf_starten
+    name: Prüflauf anfordern
+    kritikalitaet: 2
+    einschraenkung: Testkonten fordern keine Läufe an, damit ein Prüffall keinen weiteren Lauf auslöst; der Katalog prüft diese Ablehnung.
+  - schluessel: pruefung.lauf
+    name: Prüflauf mit Ergebnissen und Belegen
+    kritikalitaet: 2
+    einschraenkung: Die Ansicht eines Laufs braucht einen vorhandenen Lauf; der Katalog öffnet den jüngsten Lauf, sobald einer in der Liste steht.
+  - schluessel: pruefung.befund
+    name: Befund übergeben, zurückstellen, wieder öffnen
+    kritikalitaet: 2
+    einschraenkung: Befunde verändern nur Personen; der Katalog prüft die Liste, die Aktionen prüfen die automatischen Prüfungen des Repositorys.
+  - schluessel: pruefung.referenzen
+    name: Referenzansichten freigeben
+    kritikalitaet: 2
+    einschraenkung: Referenzansichten geben nur Personen frei; der Katalog prüft die Anzeige.
+  - { schluessel: pruefung.abdeckung, name: Abdeckung des Prüfkatalogs, kritikalitaet: 3 }
+  - schluessel: pruefung.konten
+    name: Zugangsdaten der Testkonten hinterlegen
+    kritikalitaet: 3
+    einschraenkung: Der Katalog überschreibt keine hinterlegten Zugangsdaten und prüft nur die Ablehnung einer ungültigen Eingabe.
+  - { schluessel: pruefung.muster, name: Musterseite der Bedienelemente, kritikalitaet: 3 }

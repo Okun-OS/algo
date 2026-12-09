@@ -114,6 +114,13 @@ export interface GitHost {
   mergePullRequest(repo: string, number: number, headSha: string): Promise<{ sha: string }>;
 }
 
+/** Beleg zu einem Auftrag (z. B. Screenshot der Prüfinstanz); liegt für Claude Code außerhalb des Repositories bereit. */
+export interface CodeAttachment {
+  name: string;
+  contentType: string;
+  data: Buffer;
+}
+
 export interface CodeTask {
   orderNo: number;
   repo: string;
@@ -122,6 +129,7 @@ export interface CodeTask {
   /** Ziel, Projektkontext und Abnahmekriterien bzw. bei Nachbesserung der Befund. */
   prompt: string;
   resumeSessionId: string | null;
+  attachments?: CodeAttachment[];
 }
 
 export interface CodeResult {

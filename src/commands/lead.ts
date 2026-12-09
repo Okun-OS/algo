@@ -16,7 +16,7 @@ const str = (v: string | boolean | undefined): string | undefined => (typeof v =
 const actor = (): string => `cli:${process.env.USER ?? process.env.USERNAME ?? 'unbekannt'}`;
 
 /** Liest einen geheimen Wert: aus der Eingabeumleitung oder verdeckt von der Tastatur – nie aus den Argumenten. */
-async function readSecret(prompt: string): Promise<string> {
+export async function readSecret(prompt: string): Promise<string> {
   if (!process.stdin.isTTY) {
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
@@ -44,11 +44,11 @@ function env(value: string | undefined): Env {
 async function extension(flags: CliContext['flags'], cfg: CliContext['cfg'], db: CliContext['db'], log: CliContext['log']): Promise<ServiceOptions['extend']> {
   if (flags['mit-pruefung'] !== true) return undefined;
   const qa = await import('../qa/service.js');
-  return (worker, parts) => qa.registerQa(worker, { cfg, db, log, lead: parts.lead });
+  return (worker, parts) => qa.registerQa(worker, { cfg, db, log, vault: parts.lead.vault });
 }
 
 export const commands: Record<string, Command> = {
-  'nutzer anlegen': async ({ db, args, flags, out }) => {
+  'nutzer anlegen': async ({ cfg, db, args, flags, out }) => {
     const email = args[0];
     if (!email) throw new Error('Aufruf: okun nutzer anlegen <e-mail> [--rolle admin|operator|viewer] [--name "…"] [--testkonto]');
     const role = (str(flags.rolle) ?? 'admin') as Role;
@@ -56,7 +56,7 @@ export const commands: Record<string, Command> = {
     // Ein Kennwort aus der Eingabeumleitung wird übernommen; sonst entsteht ein zufälliges, das einmal angezeigt wird.
     const piped = process.stdin.isTTY ? '' : await readSecret('');
     const password = piped || generatePassword();
-    const user = await upsertUser(db, { email, displayName: str(flags.name), role, password, isTestAccount: flags.testkonto === true });
+    const user = await upsertUser(db, { email, displayName: str(flags.name), role, password, isTestAccount: flags.testkonto === true, allowAdminTestAccount: cfg.OKUN_ENV !== 'production' });
     out(`Konto ${user.email} gespeichert (${ROLE_LABEL[user.role]}${user.is_test_account ? ', Testkonto' : ''}).`);
     if (!piped) out(`Startkennwort (wird nur jetzt angezeigt, bitte nach der ersten Anmeldung ändern): ${password}`);
   },

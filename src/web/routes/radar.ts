@@ -8,11 +8,13 @@ import { getEvaluation, verifyEvaluation } from '../../radar/pipeline.js';
 import { dataGaps, marketOverview, radarCounts, recentSignals, recommendations, sourceStatus } from '../../radar/report.js';
 import { DATA_REQUIREMENTS, areaLabel } from '../../radar/requirements.js';
 import { unconfirmedParameters } from '../../radar/rules.js';
+import { type RunRow as QaRunRow, describeRun, envLabel } from '../../qa/service.js';
 import { requestEvaluation } from '../../radar/runtime.js';
 import { audit } from '../../users.js';
 import { type Safe, badge, csrfField, definitionList, fmtAge, fmtDate, fmtDateTime, fmtPct, html, join, raw, section, table } from '../html.js';
 import { DECISION_LABEL, DECISION_TONE, FETCH_STATUS_LABEL, GAP_STATUS_LABEL, PHASE_LABEL, SIGNAL_LABEL, SOURCE_ROLE_LABEL, SUFFICIENCY_LABEL, SUFFICIENCY_TONE, TREND_LABEL } from '../labels.js';
 import { type Web } from '../server.js';
+import { runBadge } from './qa.js';
 
 const AREAS = ['systems', 'workforce', 'growth'] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -38,7 +40,7 @@ export function registerRadarRoutes(web: Web): void {
   const labelOf = (key: string | null) => (key ? (featureLabel.get(key) ?? key) : '–');
 
   app.get('/', { config: { funktion: 'uebersicht' } }, async (req, reply) => {
-    const [counts, approvals, handovers, signals, recs, orders, problems, lastEval, qa] = await Promise.all([
+    const [counts, approvals, handovers, signals, recs, orders, problems, lastEval, qa, qaOpen] = await Promise.all([
       radarCounts(db),
       many<{ id: string; no: number; title: string; change: string; project: string }>(db, `select a.id, o.no, o.title, a.change, a.project from approval a join orders o on o.id = a.order_id where a.status = 'pending' and not o.is_test order by a.requested_at`),
       many<{ id: string; no: number; title: string; action: string; provider: string; reason: string }>(db, `select h.id, o.no, o.title, h.action, h.provider, h.reason from handover h join orders o on o.id = h.order_id where h.status in ('open', 'user_controlling') and not o.is_test order by h.opened_at`),
@@ -47,7 +49,8 @@ export function registerRadarRoutes(web: Web): void {
       many<{ no: number; title: string; status: string; product_name: string; updated_at: Date }>(db, `select o.no, o.title, o.status, p.name as product_name, o.updated_at from orders o join product p on p.id = o.product_id where o.status not in ('done', 'cancelled', 'draft') and not o.is_test order by o.updated_at desc limit 6`),
       sourceStatus(db, { onlyProblems: true }),
       maybeOne<{ as_of: Date; ruleset_version: string }>(db, `select as_of, ruleset_version from evaluation where not is_backtest order by created_at desc limit 1`),
-      maybeOne<{ id: string; target: string; status: string; started_at: Date; summary: { bestanden?: number; fehlgeschlagen?: number } }>(db, `select id, target, status, started_at, summary from qa_run order by started_at desc limit 1`),
+      maybeOne<QaRunRow>(db, `select * from qa_run where trigger <> 'recheck' order by requested_at desc limit 1`),
+      maybeOne<{ n: number }>(db, `select count(*)::int as n from qa_finding where status = 'open'`),
     ]);
     const actionable = recs.filter((r) => r.decision !== 'nicht_bewertbar' && r.decision !== 'zurueckstellen');
     const needs =
@@ -101,7 +104,11 @@ export function registerRadarRoutes(web: Web): void {
             'Kein Auftrag in Arbeit.',
           ),
         )}
-        ${section('Prüfinstanz', qa ? html`<p>Letzter Lauf für ${qa.target}: ${badge(qa.status === 'passed' ? 'bestanden' : qa.status === 'running' ? 'läuft' : 'mit Befunden', qa.status === 'passed' ? 'gut' : qa.status === 'running' ? 'info' : 'schlecht')} · ${fmtDateTime(qa.started_at)} · <a href="/pruefung/laeufe/${qa.id}">Ergebnis ansehen</a></p>` : html`<p class="leer">Noch kein Prüflauf.</p>`)}
+        ${section(
+          'Prüfinstanz',
+          html`${qa ? html`<p>Letzter Lauf für ${qa.target} (${envLabel(qa.env)}): ${runBadge(qa.status)} ${describeRun(qa)} · ${fmtDateTime(qa.requested_at)} · <a href="/pruefung/laeufe/${qa.id}">Ergebnis ansehen</a></p>` : html`<p class="leer">Noch kein Prüflauf.</p>`}
+          <p>${qaOpen?.n ? html`${badge(`${qaOpen.n} offen`, 'schlecht')} <a href="/pruefung#befunde">Befunde ansehen</a>` : 'Kein offener Befund.'}</p>`,
+        )}
       `,
     );
   });
@@ -451,7 +458,7 @@ export function registerRadarRoutes(web: Web): void {
   app.get('/quellen', { config: { funktion: 'quellen.status' } }, async (req, reply) => {
     const onlyProblems = Boolean((req.query as { probleme?: string }).probleme);
     const [rows, counts] = await Promise.all([sourceStatus(db, { onlyProblems }), radarCounts(db)]);
-    const canAct = web.user(req).role !== 'viewer' && !web.user(req).is_test_account;
+    const canAct = web.user(req).role !== 'viewer' && !web.testLocked(web.user(req));
     return web.page(
       req,
       reply,
@@ -496,7 +503,7 @@ export function registerRadarRoutes(web: Web): void {
 
   app.get('/quellen/kandidaten', { config: { funktion: 'quellen.kandidaten' } }, async (req, reply) => {
     const rows = await many<{ id: string; name: string; domain: string; segments: string[]; discovered_via: string; first_seen_at: Date }>(db, `select id, name, domain, segments, discovered_via, first_seen_at from provider where status = 'candidate' order by first_seen_at desc limit 300`);
-    const canAct = web.user(req).role !== 'viewer' && !web.user(req).is_test_account;
+    const canAct = web.user(req).role !== 'viewer' && !web.testLocked(web.user(req));
     return web.page(
       req,
       reply,
@@ -545,7 +552,7 @@ export function registerRadarRoutes(web: Web): void {
 
   app.get('/datenbedarf', { config: { funktion: 'datenbedarf' } }, async (req, reply) => {
     const rows = await dataGaps(db);
-    const canAct = web.user(req).role !== 'viewer' && !web.user(req).is_test_account;
+    const canAct = web.user(req).role !== 'viewer' && !web.testLocked(web.user(req));
     return web.page(
       req,
       reply,

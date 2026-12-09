@@ -1,0 +1,122 @@
+# Seiten der Prüfinstanz selbst. Testkonten fordern keine Läufe an, verändern keine Befunde und geben keine
+# Referenzansichten frei – sonst könnte ein Prüffall weitere Läufe oder Aufträge auslösen.
+faelle:
+  - id: pruefung-uebersicht
+    titel: Prüfung zeigt Ziele, Befunde, Läufe, Referenzansichten und Testkonten
+    funktionen: [pruefung.uebersicht]
+    konto: lesen
+    schritte:
+      - oeffne: /pruefung
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Geprüfte Ziele")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Offene Befunde")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Letzte Läufe")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Testkonten der Prüfinstanz")' }
+      - erwarte_nicht_sichtbar: { auswahl: 'h2:has-text("Prüflauf starten")' }
+      - klick: { link: Auch behobene und zurückgestellte Befunde zeigen }
+      - erwarte_url: /pruefung?befunde=alle
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Befunde")' }
+
+  - id: pruefung-lauf-testkonto
+    titel: Ein Testkonto kann keinen Prüflauf anfordern
+    funktionen: [pruefung.lauf_starten]
+    konto: bearbeitung
+    ansichten: [desktop]
+    erwartet: Statt des Formulars steht der Hinweis, dass Testkonten keine Prüfläufe anfordern.
+    schritte:
+      - oeffne: /pruefung
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Prüflauf starten")' }
+      - erwarte_text: Testkonten der Prüfinstanz können keine Prüfläufe anfordern
+      - erwarte_nicht_sichtbar: { knopf: Prüflauf anfordern }
+
+  - id: pruefung-lauf
+    titel: Ein Prüflauf zeigt Status, geprüfte Version und alle Prüfungen
+    funktionen: [pruefung.lauf]
+    konto: lesen
+    # Läufe liegen bei der Instanz, die prüft – nicht in der geprüften Abnahmeumgebung.
+    umgebungen: [production, local]
+    schritte:
+      - oeffne: /pruefung
+      - klick: { auswahl: '#laeufe table a[href^="/pruefung/laeufe/"]' }
+      - erwarte_url: '~^/pruefung/laeufe/[0-9a-f-]{36}$'
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Lauf")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Alle Prüfungen")' }
+      - erwarte_text: Geprüfte Version
+      - klick: { link: Zur Prüfung }
+      - erwarte_url: /pruefung
+
+  - id: pruefung-lauf-unbekannt
+    titel: Ein unbekannter Prüflauf und ein unbekannter Beleg führen zur Seite „nicht gefunden“
+    funktionen: [pruefung.lauf, allgemein.fehlerseiten]
+    konto: lesen
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /pruefung/laeufe/00000000-0000-4000-8000-000000000000
+      - erwarte_status: 404
+      - erwarte_text: Diese Seite gibt es nicht (mehr).
+      - oeffne: /pruefung/belege/00000000-0000-4000-8000-000000000000
+      - erwarte_status: 404
+
+  - id: pruefung-referenzen
+    titel: Referenzansichten zeigen Vorschläge und freigegebene Ansichten
+    funktionen: [pruefung.referenzen]
+    konto: lesen
+    schritte:
+      - oeffne: /pruefung/referenzen
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Zur Freigabe")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Freigegebene Referenzansichten")' }
+      - erwarte_nicht_sichtbar: { knopf: Als Referenz freigeben }
+      - klick: { link: Zur Prüfung }
+      - erwarte_url: /pruefung
+
+  - id: pruefung-abdeckung
+    titel: Abdeckung zeigt je Funktion die Prüffälle und benennt fehlende Abdeckung
+    funktionen: [pruefung.abdeckung]
+    konto: lesen
+    schritte:
+      - oeffne: /pruefung/abdeckung
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("OKUN Intelligence")' }
+      - erwarte_sichtbar: { auswahl: 'th:has-text("Kritikalität")' }
+      - erwarte_text: Fehlende Testabdeckung
+      - erwarte_kein_text: kein Prüffall
+
+  - id: pruefung-muster
+    titel: Die Musterseite der Bedienelemente entspricht der freigegebenen Referenzansicht
+    funktionen: [pruefung.muster]
+    konto: lesen
+    erwartet: Marken, Hinweise, Schaltflächen, Formular, Tabelle und Kacheln sehen auf jeder Bildschirmgröße aus wie in der freigegebenen Referenzansicht.
+    schritte:
+      - oeffne: /pruefung/muster
+      - erwarte_sichtbar: { auswahl: 'h1:has-text("Musterseite")' }
+      - erwarte_sichtbar: { knopf: Hauptaktion }
+      - aufnahme: muster
+
+  - id: pruefung-konto-abgelehnt
+    titel: Zugangsdaten eines Testkontos mit zu kurzem Kennwort werden nicht hinterlegt
+    funktionen: [pruefung.konten]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    erwartet: Die Seite meldet das zu kurze Kennwort; in der Ablage ändert sich nichts.
+    schritte:
+      - oeffne: /pruefung
+      - erwarte_text: Zugangsdaten eines Testkontos hinterlegen
+      - fuelle: { feld: Rolle, wert: lesen }
+      - fuelle: { feld: E-Mail-Adresse des Testkontos, wert: 'niemand@pruefinstanz.invalid' }
+      - fuelle: { feld: Kennwort des Testkontos, wert: 'kurz' }
+      - klick: { knopf: In die Ablage übernehmen }
+      - erwarte_text: Das Kennwort des Testkontos fehlt oder ist zu kurz.
+
+  - id: schutz-pruefung-ohne-anmeldung
+    titel: Läufe, Befunde, Referenzansichten und Testkonten lassen sich ohne Anmeldung nicht verändern
+    funktionen: [pruefung.lauf_starten, pruefung.befund, pruefung.referenzen, pruefung.konten]
+    art: schnittstelle
+    erwartet: Ohne Anmeldung antwortet jede dieser Funktionen mit HTTP 401 und verändert nichts.
+    schritte:
+      - anfrage: { methode: POST, pfad: /pruefung/laeufe }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /pruefung/befunde/00000000-0000-4000-8000-000000000000/uebergeben }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /pruefung/referenzen/00000000-0000-4000-8000-000000000000 }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /pruefung/konten }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }

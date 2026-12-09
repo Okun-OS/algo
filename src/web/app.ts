@@ -3,6 +3,7 @@ import { registerAdminRoutes } from './routes/admin.js';
 import { registerHandoverRoutes } from './routes/handover.js';
 import { registerOrderRoutes } from './routes/orders.js';
 import { registerProductRoutes } from './routes/products.js';
+import { registerQaRoutes } from './routes/qa.js';
 import { registerRadarRoutes } from './routes/radar.js';
 import { type Web, type WebDeps, buildServer } from './server.js';
 
@@ -14,6 +15,7 @@ export async function createWeb(deps: WebDeps): Promise<Web> {
   registerHandoverRoutes(web);
   registerLiveView(web);
   registerProductRoutes(web);
+  registerQaRoutes(web);
   registerAdminRoutes(web);
   return web;
 }

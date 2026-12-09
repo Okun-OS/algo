@@ -153,11 +153,35 @@ describe('Anmeldung und Schutz der Oberfläche', () => {
     const refused = await test.postAndFollow(`/auftraege/${real.no}/abbrechen`, { grund: 'Versuch des Testkontos' });
     expect(refused.body).toContain('dürfen nur Testdaten verändern');
     expect((await db().query(`select status from orders where id = $1`, [real.id])).rows[0]).toMatchObject({ status: 'draft' });
-    // Für Testkonten gesperrte Funktionen: eigenes Kennwort ändern, Produkte registrieren.
-    expect((await test.post('/konto/kennwort', { alt: PASSWORD, neu: 'Ein-neues-Kennwort-1', wiederholung: 'Ein-neues-Kennwort-1' })).status).toBe(403);
+    // Außerhalb der Produktion gibt es nur Testdaten: Dort erreicht das Testkonto auch das eigene Kennwort.
+    // Eine ungültige Eingabe verändert nichts (so prüft es der Prüfkatalog).
+    const tooLong = await test.postAndFollow('/konto/kennwort', { alt: PASSWORD, neu: 'x'.repeat(210), wiederholung: 'x'.repeat(210) });
+    expect(tooLong.body).toContain('Das Kennwort ist zu lang.');
     await test.postAndFollow(`/auftraege/${mine.no}/abbrechen`, { grund: 'aufgeräumt' });
     expect((await db().query(`select status from orders where no = $1`, [mine.no])).rows[0]).toMatchObject({ status: 'cancelled' });
   });
+
+  it('sperrt Testkonten in der Produktion alles, was echte Daten verändert', async () => {
+    const prod = await new TestSite().start({ simulation: false, env: { OKUN_ENV: 'production', OKUN_BASE_URL: 'https://intelligence.beispiel.test' } });
+    try {
+      const test = await prod.loggedIn('test');
+      const refused = await test.post('/konto/kennwort', { alt: PASSWORD, neu: 'Ein-neues-Kennwort-1', wiederholung: 'Ein-neues-Kennwort-1' });
+      expect(refused.status).toBe(403);
+      expect(refused.body).toContain('Testkonten der Prüfinstanz sind hier in der Produktion gesperrt');
+      // Das Kennwort ist unverändert: Die Anmeldung gelingt weiter.
+      await prod.loggedIn('test');
+      // Lesen bleibt möglich – die Prüfinstanz prüft die Live-Version mit diesem Konto.
+      expect((await test.get('/markt')).status).toBe(200);
+
+      // In der Produktion entsteht kein Testkonto mit Verwaltungsrechten.
+      const admin = await prod.loggedIn('admin');
+      const created = await admin.postAndFollow('/verwaltung/nutzer', { email: 'pruef-verwaltung@pruefung.test', name: 'Prüfkonto', rolle: 'admin', kennwort: PASSWORD, testkonto: '1' });
+      expect(created.body).toContain('Testkonten erhalten in der Produktion keine Verwaltungsrechte.');
+      expect((await prod.t.db.query(`select 1 from app_user where email = 'pruef-verwaltung@pruefung.test'`)).rowCount).toBe(0);
+    } finally {
+      await prod.stop();
+    }
+  }, 120_000);
 
   it('gibt Inhalte aus Aufträgen und externen Quellen nur als Text aus', async () => {
     const attack = '<script>alert(1)</script><img src=x onerror=alert(2)>';

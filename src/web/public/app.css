@@ -263,7 +263,15 @@ main {
 }
 
 .kasten {
+  border: 1px solid var(--linie);
   border-left-width: 5px;
+  border-radius: var(--radius);
+}
+
+/* Ein Kasten außerhalb eines Blocks bringt Abstand und Innenrand selbst mit. */
+.kasten:not(.block) {
+  padding: 0.6rem 0.8rem;
+  margin: 0 0 1rem;
 }
 
 .kasten-warn {
@@ -750,6 +758,65 @@ textarea {
 
 .live-dialog .zeile {
   margin: 0;
+}
+
+/* Prüfinstanz: Belege eines Laufs und Referenzansichten */
+h4 {
+  font-size: 0.95rem;
+  margin: 0.9rem 0 0.3rem;
+}
+
+.pruef-detail {
+  border: 1px solid var(--linie);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  margin: 0 0 0.6rem;
+  min-width: 0;
+}
+
+.pruef-detail > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.pruef-bilder {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 1rem;
+}
+
+.pruef-bilder li {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.pruef-bilder img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 24rem;
+  object-fit: contain;
+  object-position: top left;
+  border: 1px solid var(--linie);
+  border-radius: var(--radius);
+  background: var(--neutral-grund);
+}
+
+.pruef-referenz {
+  border-top: 1px solid var(--linie);
+  padding-top: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.pruef-referenz:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 0;
 }
 
 /* Schmale Bildschirme */

@@ -1,0 +1,219 @@
+# Produkte und Verwaltung. Funktionen der Verwaltung prüft die Prüfinstanz mit einem Testkonto der Rolle
+# „verwaltung“ – das gibt es nur außerhalb der Produktion (Abnahme, lokal). Auf der Live-Version prüft sie
+# stattdessen, dass diese Funktionen ohne Verwaltungsrecht gesperrt sind.
+faelle:
+  - id: produkte-liste
+    titel: Produktliste führt zum Produkt mit Umgebungen, Variablen und Funktionstest
+    funktionen: [produkte.liste, produkte.detail]
+    konto: lesen
+    schritte:
+      - oeffne: /produkte
+      - erwarte_sichtbar: { auswahl: 'h1:has-text("Produkte")' }
+      - erwarte_nicht_sichtbar: { auswahl: 'textarea' }
+      - klick: { auswahl: 'main table a[href^="/produkte/"]' }
+      - erwarte_url: '~^/produkte/[a-z0-9-]+$'
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Zuordnung")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Umgebungen")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Projektvariablen und Zugänge")' }
+
+  - id: produkt-registrieren
+    titel: Ein Produkt lässt sich registrieren und seine Beschreibung aktualisieren
+    funktionen: [produkte.registrieren, produkte.detail]
+    konto: verwaltung
+    schreibend: true
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    erwartet: Das Produkt wird gespeichert und mit Repository, Umgebung und Funktionstest angezeigt; eine erneute Registrierung aktualisiert es.
+    schritte:
+      - oeffne: /produkte
+      - fuelle:
+          feld: Produktbeschreibung
+          wert: |
+            schluessel: pruefinstanz-beispiel
+            name: Prüfinstanz · Beispielprodukt
+            repository: simulation/pruefinstanz-beispiel
+            verantwortlich: Prüfinstanz (Lauf $lauf)
+            hosting: { anbieter: simulation, dienstname: web }
+            umgebungen:
+              acceptance: {}
+            variablen:
+              - { name: BETRIEBSART, quelle: wert, wert: abnahme }
+            funktionstest:
+              schritte:
+                - { name: Berechnung, pfad: /api/funktion, erwartet: { status: 200, json: { ok: true } } }
+            versionspfad: /healthz
+            testprodukt: true
+      - klick: { knopf: Speichern }
+      - erwarte_text: Prüfinstanz · Beispielprodukt
+      - oeffne: /produkte/pruefinstanz-beispiel
+      - erwarte_text: simulation/pruefinstanz-beispiel
+      - erwarte_text: 'Prüfinstanz (Lauf $lauf)'
+      - erwarte_text: Testprodukt der Prüfinstanz
+
+  - id: produkt-beschreibung-abgelehnt
+    titel: Eine unvollständige Produktbeschreibung wird mit einer Meldung abgewiesen
+    funktionen: [produkte.registrieren]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /produkte
+      - fuelle: { feld: Produktbeschreibung, wert: 'schluessel: pruefinstanz-unvollstaendig' }
+      - klick: { knopf: Speichern }
+      - erwarte_sichtbar: { auswahl: '.hinweis-schlecht' }
+      - oeffne: /produkte
+      - erwarte_kein_text: pruefinstanz-unvollstaendig
+
+  - id: produkt-zugang-leer
+    titel: Ein leerer Zugangswert wird nicht in die Ablage übernommen
+    funktionen: [produkte.zugang]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /produkte/simulation-portal
+      - erwarte_text: Wert hinterlegen oder erneuern
+      - fuelle: { feld: Wert, wert: '   ' }
+      - klick: { knopf: In die Ablage übernehmen }
+      - erwarte_text: Bitte den Wert eintragen.
+
+  - id: verwaltung-gesperrt
+    titel: Ohne Verwaltungsrecht sind Verwaltung, Zugänge, Protokoll und Betrieb gesperrt
+    funktionen: [verwaltung.uebersicht, verwaltung.zugaenge, verwaltung.protokoll, verwaltung.betrieb, allgemein.fehlerseiten]
+    konto: bearbeitung
+    ansichten: [desktop]
+    erwartet: Jede dieser Seiten antwortet mit „Keine Berechtigung“ (HTTP 403); die Navigation zeigt den Punkt Verwaltung nicht.
+    schritte:
+      - oeffne: /
+      - erwarte_nicht_sichtbar: { link: Verwaltung }
+      - oeffne: /verwaltung
+      - erwarte_status: 403
+      - erwarte_text: Keine Berechtigung
+      - oeffne: /verwaltung/zugaenge
+      - erwarte_status: 403
+      - oeffne: /verwaltung/protokoll
+      - erwarte_status: 403
+      - oeffne: /verwaltung/betrieb
+      - erwarte_status: 403
+
+  - id: schutz-verwaltung-ohne-anmeldung
+    titel: Schreibende Funktionen der Verwaltung lassen sich ohne Anmeldung nicht aufrufen
+    funktionen: [verwaltung.konten, verwaltung.selbsttest, produkte.registrieren, produkte.zugang, verwaltung.zugaenge]
+    art: schnittstelle
+    erwartet: Ohne Anmeldung antwortet jede dieser Funktionen mit HTTP 401 und verändert nichts.
+    schritte:
+      - anfrage: { methode: POST, pfad: /verwaltung/nutzer }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /verwaltung/selbsttest }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /produkte }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /produkte/beispiel/geheimnis }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /verwaltung/zugaenge }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+
+  - id: verwaltung-uebersicht
+    titel: Verwaltung zeigt Konten, das Formular für Konten und den Selbsttest
+    funktionen: [verwaltung.uebersicht]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    schritte:
+      - oeffne: /verwaltung
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Konten")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Konto anlegen oder neu setzen")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Selbsttest des Radars")' }
+      - klick: { link: Betrieb und Aufgaben }
+      - erwarte_url: /verwaltung/betrieb
+
+  - id: verwaltung-konto
+    titel: Ein Konto anlegen, sperren und entsperren
+    funktionen: [verwaltung.konten]
+    konto: verwaltung
+    schreibend: true
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    erwartet: Das Konto erscheint in der Liste, lässt sich sperren und wieder entsperren. Am Ende ist es gesperrt.
+    schritte:
+      - oeffne: /verwaltung
+      # Immer dasselbe Konto: Es wird neu gesetzt statt vermehrt.
+      - fuelle: { auswahl: '#n-email', wert: 'pruefling@pruefinstanz.invalid' }
+      - fuelle: { auswahl: '#n-name', wert: 'Prüfling $lauf' }
+      - waehle: { auswahl: '#n-rolle', wert: viewer }
+      - fuelle: { auswahl: '#n-kennwort', wert: 'Start-$lauf-Kennwort-2026' }
+      - haken: { auswahl: '#n-test', an: true }
+      - klick: { knopf: Speichern }
+      - erwarte_text: Konto pruefling@pruefinstanz.invalid gespeichert (Lesen).
+      - erwarte_text: 'Prüfling $lauf'
+      - klick: { auswahl: 'tr:has-text("pruefling@pruefinstanz.invalid") button:has-text("Sperren")' }
+      - erwarte_text: Konto pruefling@pruefinstanz.invalid gesperrt.
+      - klick: { auswahl: 'tr:has-text("pruefling@pruefinstanz.invalid") button:has-text("Entsperren")' }
+      - erwarte_text: Konto pruefling@pruefinstanz.invalid entsperrt.
+      - klick: { auswahl: 'tr:has-text("pruefling@pruefinstanz.invalid") button:has-text("Sperren")' }
+      - erwarte_text: Konto pruefling@pruefinstanz.invalid gesperrt.
+
+  - id: verwaltung-eigenes-konto
+    titel: Das eigene Konto lässt sich in der Verwaltung nicht neu setzen
+    funktionen: [verwaltung.konten]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /verwaltung
+      - fuelle: { auswahl: '#n-email', wert: $konto.email }
+      - fuelle: { auswahl: '#n-kennwort', wert: 'Wird-nicht-gesetzt-2026' }
+      - klick: { knopf: Speichern }
+      - erwarte_text: Das eigene Konto lässt sich hier nicht neu setzen.
+
+  - id: verwaltung-selbsttest
+    titel: Der Selbsttest des Radars läuft von der Erfassung bis zur Empfehlung
+    funktionen: [verwaltung.selbsttest]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    erwartet: Alle Schritte des Selbsttests sind in Ordnung; gleiche Daten und gleiche Regelversion ergeben dieselbe Bewertung.
+    schritte:
+      - oeffne: /verwaltung
+      - klick: { knopf: Selbsttest starten }
+      - warte_auf: { text: Gleiche Daten und gleiche Regelversion ergeben dieselbe Bewertung., sekunden: 120 }
+      - erwarte_sichtbar: { auswahl: 'p.gross .marke-gut:has-text("bestanden")' }
+      - erwarte_nicht_sichtbar: { auswahl: '.marke-schlecht' }
+      - klick: { link: Zurück zur Verwaltung }
+      - erwarte_url: /verwaltung
+
+  - id: verwaltung-protokoll
+    titel: Das Protokoll zeigt, wer wann was ausgelöst hat
+    funktionen: [verwaltung.protokoll]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    schritte:
+      - oeffne: /verwaltung/protokoll
+      - erwarte_text: Wer hat wann was ausgelöst
+      - erwarte_sichtbar: { auswahl: 'th:has-text("Handlung")' }
+      - klick: { link: Zurück zur Verwaltung }
+      - erwarte_url: /verwaltung
+
+  - id: verwaltung-betrieb
+    titel: Betrieb zeigt Zustand, Hintergrundaufgaben und laufende Browser-Sitzungen
+    funktionen: [verwaltung.betrieb]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    schritte:
+      - oeffne: /verwaltung/betrieb
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Zustand")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Hintergrundaufgaben")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Laufende Browser-Sitzungen")' }
+
+  - id: verwaltung-zugaenge
+    titel: Übergreifende Zugänge zeigen nur Namen und Prüfstand; ein leerer Wert wird abgewiesen
+    funktionen: [verwaltung.zugaenge]
+    konto: verwaltung
+    umgebungen: [acceptance, local]
+    erwartet: Die Seite nennt die Zugänge mit Namen, Fingerabdruck und Prüfergebnis, niemals mit Wert.
+    schritte:
+      - oeffne: /verwaltung/zugaenge
+      - erwarte_text: RAILWAY_API_TOKEN
+      - erwarte_text: ANTHROPIC_API_KEY
+      - fuelle: { feld: Wert, wert: '   ' }
+      - klick: { knopf: In die Ablage übernehmen }
+      - erwarte_text: Bitte den Wert eintragen.

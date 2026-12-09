@@ -1,0 +1,185 @@
+# Wettbewerber-Radar: Übersicht, Markt, Bewertungen, Empfehlungen, Signale, Quellen, Datenbedarf, Importe.
+# Die Fälle setzen keinen bestimmten Marktstand voraus: Sie prüfen Abläufe und Darstellung, nicht Zahlen.
+faelle:
+  - id: uebersicht
+    titel: Übersicht zeigt Wartendes, Marktbeobachtung, Aufträge und Prüfinstanz
+    funktionen: [uebersicht]
+    konto: lesen
+    schritte:
+      - oeffne: /
+      - erwarte_text: Wartet auf dich
+      - erwarte_text: Marktbeobachtung
+      - erwarte_text: Neueste Signale
+      - erwarte_text: Aufträge in Arbeit
+      - klick: { link: Beobachtete Anbieter }
+      - erwarte_url: /quellen
+
+  - id: markt-uebersicht
+    titel: Marktübersicht zeigt die Bewertungen je Merkmal und filtert nach Bereich
+    funktionen: [markt.uebersicht]
+    konto: lesen
+    schritte:
+      - oeffne: /markt
+      - erwarte_text: Marktübersicht
+      - waehle: { feld: Bereich, wert: OKUN Systems }
+      - klick: { knopf: Anzeigen }
+      - erwarte_url: '~^/markt\?.*bereich=systems'
+      - erwarte_sichtbar: { knopf: Anzeigen }
+
+  - id: markt-bewertung
+    titel: Eine Bewertung zeigt Entscheidung, Datenbasis und Nachvollziehbarkeit und lässt sich nachrechnen
+    funktionen: [markt.bewertung]
+    konto: lesen
+    erwartet: Die Bewertung nennt Entscheidung, Marktverbreitung, fehlende Daten und Regelversion; das Nachrechnen ergibt dasselbe Ergebnis.
+    schritte:
+      - oeffne: /markt
+      - klick: { auswahl: 'main table a[href^="/markt/bewertung/"]' }
+      - erwarte_url: '~^/markt/bewertung/[0-9a-f-]{36}$'
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Entscheidung")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Marktverbreitung")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Fehlende Daten")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Nachvollziehbarkeit")' }
+      - klick: { knopf: Nachrechnen }
+      - erwarte_text: identisches Ergebnis
+
+  - id: markt-regeln
+    titel: Bewertungsregeln zeigen Parameter, Entscheidungsregeln und Merkmale der Regelversion
+    funktionen: [markt.regeln]
+    konto: lesen
+    rauchtest: false
+    schritte:
+      - oeffne: /markt/regeln
+      - erwarte_text: Bewertungsregeln
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Parameter")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Entscheidungsregeln")' }
+      - erwarte_sichtbar: { auswahl: 'h2:has-text("Merkmale")' }
+
+  - id: markt-neubewertung
+    titel: Eine Neubewertung lässt sich anstoßen
+    funktionen: [markt.neubewertung]
+    konto: bearbeitung
+    schreibend: true
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /markt
+      - klick: { knopf: Neu bewerten }
+      - erwarte_text: Die Neubewertung ist eingereiht und läuft im Hintergrund.
+
+  - id: empfehlungen
+    titel: Empfehlungen zeigen Entscheidung, Belegstärke und nächsten Schritt
+    funktionen: [empfehlungen.liste]
+    konto: lesen
+    schritte:
+      - oeffne: /empfehlungen
+      - erwarte_text: Empfehlungen entstehen aus den Bewertungen des Radars.
+      - oeffne: /empfehlungen?alle=1
+      - erwarte_text: Empfehlungen entstehen aus den Bewertungen des Radars.
+
+  - id: signale
+    titel: Signale zeigen die erkannten Veränderungen im Markt
+    funktionen: [signale]
+    konto: lesen
+    schritte:
+      - oeffne: /signale
+      - erwarte_sichtbar: { auswahl: 'h1:has-text("Signale")' }
+
+  - id: quellen
+    titel: Quellen zeigen den Abrufstand und filtern auf Probleme
+    funktionen: [quellen.status]
+    konto: lesen
+    schritte:
+      - oeffne: /quellen
+      - erwarte_sichtbar: { auswahl: 'h1:has-text("Quellen")' }
+      - klick: { link: Nur Quellen mit Problemen }
+      - erwarte_url: /quellen?probleme=1
+      - klick: { link: Alle Quellen anzeigen }
+      - erwarte_url: '~^/quellen$'
+
+  - id: quellen-kandidaten
+    titel: Kandidaten neuer Anbieter sind einsehbar
+    funktionen: [quellen.kandidaten]
+    konto: lesen
+    schritte:
+      - oeffne: /quellen
+      - klick: { link: Kandidaten prüfen }
+      - erwarte_url: /quellen/kandidaten
+      - erwarte_sichtbar: { auswahl: 'h1:has-text("Kandidaten")' }
+      - klick: { link: Zurück zu den Quellen }
+      - erwarte_url: /quellen
+
+  - id: datenbedarf
+    titel: Datenbedarf nennt fehlende Daten, abhängige Funktion und nächsten Schritt
+    funktionen: [datenbedarf]
+    konto: lesen
+    schritte:
+      - oeffne: /datenbedarf
+      - erwarte_sichtbar: { auswahl: 'h1:has-text("Datenbedarf")' }
+      - erwarte_text: Datenbedarf je Bewertung
+      - klick: { link: Daten importieren }
+      - erwarte_url: /datenbedarf/importe
+
+  - id: importe-seite
+    titel: Datenimporte zeigen die erwarteten Spalten und bisherige Importe
+    funktionen: [importe]
+    konto: lesen
+    schritte:
+      - oeffne: /datenbedarf/importe
+      - erwarte_text: Erwartete Spalten
+      - erwarte_text: Bisherige Importe
+      - erwarte_nicht_sichtbar: { knopf: Importieren }
+
+  - id: import-vergleichsreihe
+    titel: Ein Import im dokumentierten Format wird übernommen und als Testdaten gekennzeichnet
+    funktionen: [importe]
+    konto: bearbeitung
+    schreibend: true
+    ansichten: [desktop]
+    erwartet: Beide Zeilen werden übernommen; der Import eines Testkontos ist als Testdaten gekennzeichnet und fließt nicht in Bewertungen ein.
+    schritte:
+      - oeffne: /datenbedarf/importe
+      - waehle: { feld: Art der Daten, wert: Historische Vergleichsreihen }
+      - fuelle: { feld: Bezeichnung der Quelle, wert: 'Prüfinstanz $lauf' }
+      - fuelle:
+          feld: Inhalt
+          wert: |
+            fall;titel;branche;eigene_branche;quelle_titel;quelle_url;veroeffentlicht_am;stichtag;wert;einheit
+            pruefinstanz-$lauf;Prüfreihe der Prüfinstanz;Prüfbranche;nein;Prüfquelle;;01.02.2020;2019-12-31;0,10;anteil
+            pruefinstanz-$lauf;Prüfreihe der Prüfinstanz;Prüfbranche;nein;Prüfquelle;;01.02.2021;2020-12-31;0,25;anteil
+      - klick: { knopf: Importieren }
+      - erwarte_text: '2 Zeilen übernommen, 0 abgewiesen'
+      - erwarte_text: 'Prüfinstanz $lauf'
+
+  - id: import-abgelehnt
+    titel: Ein Import ohne Pflichtspalten wird mit einer Meldung abgewiesen
+    funktionen: [importe]
+    konto: bearbeitung
+    ansichten: [desktop]
+    erwartet: Die Seite nennt die fehlenden Pflichtspalten; es entsteht kein Import.
+    schritte:
+      - oeffne: /datenbedarf/importe
+      - waehle: { feld: Art der Daten, wert: Vorlaufzeiten }
+      - fuelle: { feld: Bezeichnung der Quelle, wert: 'Prüfinstanz $lauf (unvollständig)' }
+      - fuelle:
+          feld: Inhalt
+          wert: |
+            bereich;merkmal
+            systems;unbekannt
+      - klick: { knopf: Importieren }
+      - erwarte_text: Pflichtspalten fehlen
+      - erwarte_kein_text: 'Prüfinstanz $lauf (unvollständig)'
+
+  - id: schutz-schreibende-aufrufe
+    titel: Schreibende Aufrufe ohne Anmeldung werden abgewiesen
+    funktionen: [quellen.abruf, quellen.kandidaten, empfehlungen.auftrag, datenbedarf]
+    art: schnittstelle
+    erwartet: Ohne Anmeldung antwortet jede schreibende Funktion mit HTTP 401 und verändert nichts.
+    schritte:
+      - anfrage: { methode: POST, pfad: /quellen/00000000-0000-4000-8000-000000000000/abrufen }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /quellen/kandidaten/00000000-0000-4000-8000-000000000000 }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /empfehlungen/00000000-0000-4000-8000-000000000000/auftrag }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+      - anfrage: { methode: POST, pfad: /datenbedarf/00000000-0000-4000-8000-000000000000/status }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }

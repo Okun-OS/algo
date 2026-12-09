@@ -32,6 +32,8 @@ const schema = z.object({
   /** Erstes Verwaltungskonto: wird beim Start angelegt, solange noch kein Konto besteht. */
   OKUN_ADMIN_EMAIL: z.string().email().optional(),
   OKUN_ADMIN_PASSWORD: z.string().min(12).optional(),
+  /** Verzeichnis der Prüfkataloge der Prüfinstanz (Standard: qa/ im Projekt). */
+  OKUN_QA_DIR: z.string().optional(),
   /** Simulation: nachgebildete Anbieter statt echter Zugriffe – nie in der Produktion. */
   OKUN_SIMULATION: z.enum(['0', '1']).default('0'),
 });

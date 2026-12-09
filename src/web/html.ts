@@ -140,7 +140,7 @@ export function layout(ctx: PageContext, body: Safe): string {
 <script src="/assets/app.js?v=${ctx.version}" defer></script>
 </head>
 <body>
-<a class="sprung" href="#inhalt">Zum Inhalt springen</a>
+<a class="sprung" href="#hauptinhalt">Zum Inhalt springen</a>
 ${ctx.simulation ? html`<div class="banner-simulation" role="status">Simulation eingeschaltet: Simulationsprodukte arbeiten mit nachgebildeten Anbietern (keine echten Zugänge, Buchungen oder Kosten). Alle anderen Produkte arbeiten mit den echten Anbietern.</div>` : ''}
 <header class="kopf">
   <div class="kopf-zeile">
@@ -150,7 +150,7 @@ ${ctx.simulation ? html`<div class="banner-simulation" role="status">Simulation 
   </div>
   ${nav}
 </header>
-<main id="inhalt">
+<main id="hauptinhalt">
   ${ctx.flash ? html`<div class="hinweis hinweis-${ctx.flash.tone}" role="status">${ctx.flash.text}</div>` : ''}
   <h1>${ctx.title}</h1>
   ${body}

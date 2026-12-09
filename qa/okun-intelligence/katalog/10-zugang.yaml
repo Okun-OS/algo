@@ -1,0 +1,132 @@
+# Zugang: Anmeldung, Schutz der Oberfläche, Betriebsschnittstellen, eigenes Konto.
+faelle:
+  - id: anmeldung-seite
+    titel: Anmeldeseite zeigt das Formular
+    funktionen: [anmeldung]
+    erwartet: Die Anmeldeseite zeigt die Felder E-Mail-Adresse und Kennwort und entspricht der freigegebenen Referenzansicht.
+    schritte:
+      - oeffne: /anmelden
+      - erwarte_sichtbar: { auswahl: 'input#email' }
+      - erwarte_sichtbar: { auswahl: 'input#kennwort' }
+      - erwarte_sichtbar: { knopf: Anmelden }
+      - aufnahme: anmelden
+
+  - id: anmeldung-abmeldung
+    titel: Anmelden, Übersicht sehen und wieder abmelden
+    funktionen: [anmeldung]
+    erwartet: Nach der Anmeldung erscheint die Übersicht; nach der Abmeldung sind die Seiten wieder geschützt.
+    schritte:
+      - anmelden: lesen
+      - erwarte_url: /
+      - erwarte_text: Wartet auf dich
+      - klick: { knopf: Abmelden }
+      - erwarte_text: Du bist abgemeldet.
+      - oeffne: /auftraege
+      - erwarte_url: '~^/anmelden\?weiter=%2Fauftraege$'
+
+  - id: anmeldung-abgelehnt
+    titel: Falsche Zugangsdaten werden mit einer Meldung abgewiesen
+    funktionen: [anmeldung]
+    rauchtest: false
+    erwartet: Die Anmeldeseite meldet, dass E-Mail-Adresse oder Kennwort nicht stimmen, und meldet niemanden an.
+    schritte:
+      - oeffne: /anmelden
+      # Eine Adresse, die es nicht gibt: So wird kein bestehendes Konto durch Fehlversuche gesperrt.
+      - fuelle: { feld: E-Mail-Adresse, wert: 'unbekannt-$lauf@pruefinstanz.invalid' }
+      - fuelle: { feld: Kennwort, wert: 'kein-gueltiges-kennwort' }
+      - klick: { knopf: Anmelden }
+      - erwarte_text: E-Mail-Adresse oder Kennwort stimmen nicht.
+      - erwarte_url: '~^/anmelden'
+
+  - id: schutz-ohne-anmeldung
+    titel: Ohne Anmeldung führt jede Seite zur Anmeldung
+    funktionen: [anmeldung]
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /auftraege
+      - erwarte_url: '~^/anmelden\?weiter=%2Fauftraege$'
+      - oeffne: /verwaltung/zugaenge
+      - erwarte_url: '~^/anmelden\?weiter='
+      - oeffne: /pruefung
+      - erwarte_url: '~^/anmelden\?weiter='
+
+  - id: seite-nicht-gefunden
+    titel: Eine unbekannte Adresse zeigt die Seite „nicht gefunden“ mit Rückweg
+    funktionen: [allgemein.fehlerseiten]
+    konto: lesen
+    schritte:
+      - oeffne: /diese-seite-gibt-es-nicht
+      - erwarte_status: 404
+      - erwarte_text: Diese Seite gibt es nicht (mehr).
+      - aufnahme: nicht-gefunden
+      - klick: { link: Zur Übersicht }
+      - erwarte_url: /
+
+  - id: schnittstelle-zustand
+    titel: Zustandsabfrage meldet Bereitschaft und Version
+    funktionen: [betrieb.zustand]
+    art: schnittstelle
+    schritte:
+      - anfrage: { pfad: /healthz }
+      - erwarte: { status: 200, json: { status: ok } }
+      - erwarte: { enthaelt: '"version"' }
+
+  - id: schnittstelle-status-geschuetzt
+    titel: Statusschnittstelle gibt ohne Anmeldung nichts heraus
+    funktionen: [betrieb.status]
+    art: schnittstelle
+    schritte:
+      - anfrage: { pfad: /api/status }
+      - erwarte: { status: 401, enthaelt: Anmeldung erforderlich }
+
+  - id: status-angemeldet
+    titel: Statusschnittstelle liefert angemeldet den Betriebszustand
+    funktionen: [betrieb.status]
+    konto: lesen
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /api/status
+      - erwarte_status: 200
+      - erwarte_text: '"status":"ok"'
+      - erwarte_text: regelversion
+
+  - id: konto-seite
+    titel: Mein Konto zeigt Adresse, Rolle und das Formular zum Ändern des Kennworts
+    funktionen: [konto.kennwort]
+    konto: lesen
+    schritte:
+      - oeffne: /konto
+      - erwarte_text: Mein Konto
+      - erwarte_text: $konto.email
+      - erwarte_sichtbar: { knopf: Kennwort ändern }
+
+  - id: konto-kennwort-abgelehnt
+    titel: Ein unzulässiges neues Kennwort wird mit einer Meldung abgewiesen
+    funktionen: [konto.kennwort]
+    konto: lesen
+    umgebungen: [acceptance, local]
+    ansichten: [desktop]
+    erwartet: Die Seite meldet, dass das Kennwort zu lang ist; das bisherige Kennwort gilt weiter.
+    schritte:
+      - oeffne: /konto
+      - fuelle: { feld: Bisheriges Kennwort, wert: $konto.kennwort }
+      # 210 Zeichen: länger als zulässig. Das bisherige Kennwort stimmt, damit kein Fehlversuch gezählt wird.
+      - fuelle: { feld: Neues Kennwort, wert: 'Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789-Zu-lang-0123456789' }
+      - klick: { knopf: Kennwort ändern }
+      - erwarte_text: Das Kennwort ist zu lang.
+      - erwarte_url: /konto
+
+  - id: konto-kennwort-testkonto-gesperrt
+    titel: In der Produktion kann ein Testkonto sein Kennwort nicht ändern
+    funktionen: [konto.kennwort]
+    konto: lesen
+    umgebungen: [production]
+    ansichten: [desktop]
+    erwartet: Die Änderung wird mit „Keine Berechtigung“ abgelehnt, weil Testkonten in der Produktion keine echten Daten verändern.
+    schritte:
+      - oeffne: /konto
+      - fuelle: { feld: Bisheriges Kennwort, wert: 'wird-nicht-geprueft' }
+      - fuelle: { feld: Neues Kennwort, wert: 'Wird-nicht-gesetzt-2026' }
+      - klick: { knopf: Kennwort ändern }
+      - erwarte_status: 403
+      - erwarte_text: Testkonten der Prüfinstanz sind hier in der Produktion gesperrt

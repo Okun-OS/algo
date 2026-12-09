@@ -224,6 +224,7 @@ export function registerOrderRoutes(web: Web): void {
         ${order.status === 'cancelled' && order.obstacle ? html`<p class="hinweis hinweis-neutral">${order.obstacle}</p>` : ''}
         ${approval ? approvalBox(approval) : ''}
         ${handover ? handoverBox(handover) : ''}
+        ${session && user.role !== 'viewer' ? html`<p id="browser-sitzung"><a href="/auftraege/${order.no}/browser">Browser-Sitzung des Auftrags ansehen</a> <span class="klein">(${session.controller === 'user' ? 'wird vom Nutzer gesteuert' : 'wird vom Agenten gesteuert'})</span></p>` : ''}
         ${order.status === 'draft' ? draftBox() : ''}
         ${
           steps.length
@@ -272,7 +273,6 @@ export function registerOrderRoutes(web: Web): void {
           ['Abgeschlossen', order.finished_at ? fmtDateTime(order.finished_at) : null],
         ]),
       )}
-      ${session && user.role !== 'viewer' ? html`<p><a href="/auftraege/${order.no}/browser">Browser-Sitzung des Auftrags ansehen</a> <span class="klein">(${session.controller === 'user' ? 'wird vom Nutzer gesteuert' : 'wird vom Agenten gesteuert'})</span></p>` : ''}
       ${mayAct && active ? html`<form method="post" action="/auftraege/${order.no}/abbrechen" class="zeile">${csrfField(csrf)}<label for="grund" class="unsichtbar">Grund</label><input id="grund" name="grund" placeholder="Grund des Abbruchs" maxlength="300" required><button type="submit" class="knopf knopf-gefahr" data-bestaetigen="Auftrag wirklich abbrechen? Bereits eingerichtete Ressourcen bleiben bestehen.">Auftrag abbrechen</button></form>` : ''}
       ${section(
         'Protokoll',

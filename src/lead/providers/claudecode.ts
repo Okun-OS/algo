@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { type SecretValue, globalRedactor } from '../../util/redact.js';
@@ -79,6 +79,20 @@ export class AgentSdkRunner implements CodeRunner {
     await this.git(repoDir, ['checkout', '-B', task.branch, remoteBranch ? `origin/${task.branch}` : `origin/${task.baseBranch}`]);
     const before = await this.git(repoDir, ['rev-parse', 'HEAD']);
 
+    // Belege (z. B. Screenshots der Prüfinstanz) liegen neben dem Repository, damit sie nicht in den Commit geraten.
+    const attachDir = join(dir, 'belege');
+    await rm(attachDir, { recursive: true, force: true });
+    const files: string[] = [];
+    if (task.attachments?.length) {
+      await mkdir(attachDir, { recursive: true });
+      for (const a of task.attachments) {
+        const file = join(attachDir, a.name.replace(/[^A-Za-z0-9._-]/g, '_'));
+        await writeFile(file, a.data);
+        files.push(file);
+      }
+    }
+    const prompt = files.length ? `${task.prompt}\n\n## Belege\nScreenshots zum Befund liegen als Dateien bereit (nur lesen, nicht ins Repository übernehmen):\n${files.map((f) => `- ${f}`).join('\n')}` : task.prompt;
+
     const { query } = await import('@anthropic-ai/claude-agent-sdk');
     let sessionId = task.resumeSessionId;
     let summary = '';
@@ -86,9 +100,10 @@ export class AgentSdkRunner implements CodeRunner {
     let failure: string | undefined;
     try {
       for await (const msg of query({
-        prompt: task.prompt,
+        prompt,
         options: {
           cwd: repoDir,
+          ...(files.length ? { additionalDirectories: [attachDir] } : {}),
           ...(task.resumeSessionId ? { resume: task.resumeSessionId } : {}),
           permissionMode: 'acceptEdits',
           disallowedTools: ['WebFetch', 'WebSearch', 'Bash(git push *)', 'Bash(git remote *)', 'Bash(curl *)', 'Bash(wget *)'],

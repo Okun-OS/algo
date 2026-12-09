@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type Browser, type CDPSession, type Dialog, type Locator, type Page, chromium } from 'playwright';
 import { type Db, maybeOne, one } from '../db.js';
 import { type Log } from '../util/log.js';
+import { inPage } from '../util/inpage.js';
 import { SecretValue } from '../util/redact.js';
 import { type Offer, PaymentBoundaryError, type PaymentFinding, isPaymentControl, isPaymentRequest, parseOffer } from './guard.js';
 
@@ -372,14 +373,16 @@ export class AgentPage {
     await this.guard();
     const loc = await this.first(selectors);
     if (!loc) return false;
-    const control = await loc.evaluate((el) => {
-      const e = el as HTMLElement & { value?: string; form?: HTMLFormElement | null; href?: string };
-      return {
-        text: [e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.value, e.getAttribute('name')].filter(Boolean).join(' ').slice(0, 300),
-        href: e.getAttribute('href'),
-        formAction: e.getAttribute('formaction') ?? ((e.getAttribute('type') ?? '').toLowerCase() === 'submit' || e.tagName === 'BUTTON' ? (e.form?.getAttribute('action') ?? null) : null),
-      };
-    });
+    const control = await loc.evaluate(
+      inPage((el: Element) => {
+        const e = el as HTMLElement & { value?: string; form?: HTMLFormElement | null; href?: string };
+        return {
+          text: [e.innerText, e.getAttribute('aria-label'), e.getAttribute('title'), e.value, e.getAttribute('name')].filter(Boolean).join(' ').slice(0, 300),
+          href: e.getAttribute('href'),
+          formAction: e.getAttribute('formaction') ?? ((e.getAttribute('type') ?? '').toLowerCase() === 'submit' || e.tagName === 'BUTTON' ? (e.form?.getAttribute('action') ?? null) : null),
+        };
+      }),
+    );
     if (isPaymentControl(control)) {
       throw new PaymentBoundaryError({ action: control.text.trim().slice(0, 120) || 'kostenpflichtige Aktion', offer: await this.offerNear(loc), url: this.page.url() });
     }
@@ -408,15 +411,17 @@ export class AgentPage {
   }
 
   private async offerNear(loc: Locator): Promise<Offer | null> {
-    const texts = await loc.evaluate((el) => {
-      const out: string[] = [];
-      let node: HTMLElement | null = el as HTMLElement;
-      for (let i = 0; i < 6 && node; i += 1) {
-        out.push(node.innerText ?? '');
-        node = node.parentElement;
-      }
-      return out;
-    });
+    const texts = await loc.evaluate(
+      inPage((el: Element) => {
+        const out: string[] = [];
+        let node: HTMLElement | null = el as HTMLElement;
+        for (let i = 0; i < 6 && node; i += 1) {
+          out.push(node.innerText ?? '');
+          node = node.parentElement;
+        }
+        return out;
+      }),
+    );
     for (const t of texts) {
       const offer = parseOffer(t);
       if (offer) return offer;
@@ -427,21 +432,24 @@ export class AgentPage {
   /** Zustand der Seite: Anmeldung oder Zwei-Faktor-Abfrage nötig? Sichtbarer Preis (optional nahe einem Stichwort)? */
   async state(hint?: string): Promise<PageState> {
     const url = this.page.url();
-    const probe = await this.page.evaluate((h) => {
-      const text = document.body?.innerText ?? '';
-      const visible = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].some((e) => e.offsetParent !== null);
-      let near = '';
-      if (h) {
-        const i = text.toLowerCase().indexOf(h.toLowerCase());
-        if (i >= 0) near = text.slice(i, i + 400);
-      }
-      return {
-        password: visible('input[type="password"]'),
-        otp: visible('input[autocomplete="one-time-code"], input[name*="otp" i], input[name*="totp" i], input[name*="2fa" i]'),
-        text: text.slice(0, 6000),
-        near,
-      };
-    }, hint ?? null);
+    const probe = await this.page.evaluate(
+      inPage((h: string | null) => {
+        const text = document.body?.innerText ?? '';
+        const visible = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].some((e) => e.offsetParent !== null);
+        let near = '';
+        if (h) {
+          const i = text.toLowerCase().indexOf(h.toLowerCase());
+          if (i >= 0) near = text.slice(i, i + 400);
+        }
+        return {
+          password: visible('input[type="password"]'),
+          otp: visible('input[autocomplete="one-time-code"], input[name*="otp" i], input[name*="totp" i], input[name*="2fa" i]'),
+          text: text.slice(0, 6000),
+          near,
+        };
+      }),
+      hint ?? null,
+    );
     const needs = probe.otp || /two[- ]factor|zwei[- ]faktor|verification code|bestätigungscode|authenticator/i.test(probe.text.slice(0, 1500)) ? 'two_factor' : probe.password || /\/(login|signin|sign-in|sso|auth)(\/|\?|$)/i.test(new URL(url).pathname) ? 'login' : null;
     return { url, needs, offer: parseOffer(probe.near) ?? (hint ? null : parseOffer(probe.text)) };
   }
@@ -452,14 +460,17 @@ export class AgentPage {
    */
   async captureSecret(pattern: RegExp): Promise<SecretValue | null> {
     await this.guard();
-    const found = await this.page.evaluate((source) => {
-      const re = new RegExp(source);
-      for (const el of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
-        const m = el.value?.match(re);
-        if (m) return m[0];
-      }
-      return (document.body?.innerText ?? '').match(re)?.[0] ?? null;
-    }, pattern.source);
+    const found = await this.page.evaluate(
+      inPage((source: string) => {
+        const re = new RegExp(source);
+        for (const el of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
+          const m = el.value?.match(re);
+          if (m) return m[0];
+        }
+        return (document.body?.innerText ?? '').match(re)?.[0] ?? null;
+      }),
+      pattern.source,
+    );
     return found ? new SecretValue(found) : null;
   }
 }

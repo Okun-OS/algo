@@ -1,0 +1,44 @@
+# Prüfkatalog der Prüfinstanz für OKUN Intelligence selbst (Abschnitt 11 der Anforderungen).
+# Die Werte unter „intervalle“, „browser“ und „ansichten“ sind Vorschläge: Abschnitt 11 lässt sie offen.
+ziel: okun-intelligence
+name: OKUN Intelligence
+
+# Vorschlag: Die Live-Version wird stündlich mit dem Rauchtest und täglich vollständig geprüft,
+# zusätzlich vollständig nach jeder Veröffentlichung (neue Version unter „versionspfad“).
+intervalle:
+  rauchtest_minuten: 60
+  vollstaendig_stunden: 24
+
+# Vorschlag: unterstützte Browser.
+browser: [chromium]
+
+# Vorschlag: relevante Bildschirmgrößen (Telefon, Tablet hochkant, Arbeitsplatz).
+ansichten:
+  mobil: { breite: 390, hoehe: 844 }
+  tablet: { breite: 768, hoehe: 1024 }
+  desktop: { breite: 1440, hoehe: 900 }
+
+# Bestätigte Fehler gehen ohne Zwischenschritt als freigegebener Auftrag an Claude Code.
+direkte_uebergabe: true
+
+# Anteil abweichender Bildpunkte, ab dem eine Ansicht als verändert gilt.
+bildabweichung_max: 0.002
+
+versionspfad: /healthz
+
+# Anmeldung mit einem Testkonto. Die Zugangsdaten stehen je Umgebung in der geschützten Ablage
+# (Prüfung › Testkonten), lokal in OKUN_QA_<ROLLE>_EMAIL und OKUN_QA_<ROLLE>_KENNWORT.
+# Rollen dieses Katalogs: lesen, bearbeitung, verwaltung (Verwaltung nur außerhalb der Produktion).
+anmeldung:
+  pruefpfad: /api/status
+  schritte:
+    - oeffne: /anmelden
+    - fuelle: { feld: E-Mail-Adresse, wert: $konto.email }
+    - fuelle: { feld: Kennwort, wert: $konto.kennwort }
+    - klick: { knopf: Anmelden }
+    - erwarte_url: /
+
+links_ausnehmen: []
+
+# Bereiche, die sich ohne Änderung der Software ändern: Versionsangabe, Zähler wartender Aufträge.
+maske: [.fuss, .zaehler]

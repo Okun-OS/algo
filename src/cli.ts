@@ -56,8 +56,12 @@ Leitagent
   okun auftrag freigeben <nr> | liste | zeigen <nr> | fortsetzen <nr> | abbrechen <nr> --grund "…"
 
 Prüfinstanz
-  okun qa lauf --ziel <produkt> [--umgebung acceptance|production|local] [--umfang rauchtest|vollstaendig] [--faelle a,b]
+  okun qa lauf --ziel <produkt> [--umgebung acceptance|production|local] [--umfang rauchtest|vollstaendig]
+        [--faelle a,b] [--adresse <url>]     Prüflauf sofort ausführen (Fehlercode 1 bei Fehlern, 2 wenn nicht ausführbar)
   okun qa abdeckung [--ziel <produkt>]       Funktionen ohne Prüffall melden (Fehlercode 1 bei Lücken)
+  okun qa konto --ziel <produkt> --umgebung acceptance|production --rolle <rolle> --email <adresse>
+                                             Testkonto hinterlegen; das Kennwort wird verdeckt abgefragt
+  okun qa status [--ziel <produkt>]          letzte Läufe und offene Befunde
   okun qa dienst                             Prüfinstanz als eigener Dienst (regelmäßige Läufe, Läufe nach Veröffentlichung)
 
 Allgemein: --json gibt maschinenlesbare Ausgaben, wo vorhanden.
@@ -91,6 +95,8 @@ async function main(argv: string[]): Promise<number> {
       grund: { type: 'string' },
       umfang: { type: 'string' },
       faelle: { type: 'string' },
+      adresse: { type: 'string' },
+      email: { type: 'string' },
       anbieter: { type: 'string' },
       segmente: { type: 'string' },
       segment: { type: 'string' },

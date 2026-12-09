@@ -8,7 +8,7 @@ import { type ActionClass, type Env } from './policy.js';
 import { type Product, type ProductEnv } from './products.js';
 import { type MetaClient } from './providers/meta.js';
 import { type ResendClient } from './providers/resend.js';
-import { type CodeRunner, type DnsLookup, type GitHost, type HostingProvider, type HostingRef } from './providers/types.js';
+import { type CodeAttachment, type CodeRunner, type DnsLookup, type GitHost, type HostingProvider, type HostingRef } from './providers/types.js';
 import { type Vault } from './vault.js';
 
 /** Bedienoberflächen der Anbieter für Schritte, die nicht über eine Schnittstelle möglich sind. */
@@ -72,11 +72,13 @@ export interface QaRecheck {
 export interface QaGateway {
   /** Gibt es für das Produkt einen Prüfkatalog? */
   hasCatalog(product: Product): Promise<boolean>;
-  /** Fordert die erneute Prüfung an (höchstens ein offener Lauf je Auftrag und Umgebung) und liefert die Laufnummer. */
-  requestRecheck(input: { order: Order; product: Product; env: Env; cases: string[] | null; version: string | null }): Promise<string>;
+  /** Fordert die erneute Prüfung des betroffenen Prüffalls an (höchstens ein offener Lauf je Auftrag und Umgebung) und liefert die Laufnummer. */
+  requestRecheck(input: { order: Order; product: Product; env: Env }): Promise<string>;
   status(runId: string): Promise<QaRecheck | null>;
   /** Vermerkt am Befund des Auftrags, dass die veröffentlichte Korrektur die Prüfung bestanden hat. */
   resolve(order: Order, runId: string): Promise<void>;
+  /** Screenshots zum Befund des Auftrags für die Übergabe an Claude Code. */
+  attachments?(order: Order): Promise<CodeAttachment[]>;
 }
 
 export interface ApprovalRequest {

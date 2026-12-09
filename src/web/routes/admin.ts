@@ -45,7 +45,7 @@ export async function systemStatus(web: Web): Promise<Record<string, unknown>> {
 }
 
 export function registerAdminRoutes(web: Web): void {
-  const { app, db } = web;
+  const { app, db, cfg } = web;
 
   app.get('/api/status', { config: { funktion: 'betrieb.status' } }, async (_req, reply) => reply.send(await systemStatus(web)));
 
@@ -106,7 +106,7 @@ export function registerAdminRoutes(web: Web): void {
             {
               title: 'Aktion',
               cell: (u) =>
-                u.id === me.id || me.is_test_account
+                u.id === me.id || web.testLocked(me)
                   ? '–'
                   : html`<form method="post" action="/verwaltung/nutzer/${u.id}/${u.disabled_at ? 'entsperren' : 'sperren'}" class="inline">${csrfField(csrf)}<button type="submit" class="knopf knopf-klein"${u.disabled_at ? '' : raw(' data-bestaetigen="Konto sperren? Laufende Sitzungen des Kontos enden sofort."')}>${u.disabled_at ? 'Entsperren' : 'Sperren'}</button></form>`,
             },
@@ -115,7 +115,7 @@ export function registerAdminRoutes(web: Web): void {
         )}`,
       )}
       ${
-        me.is_test_account
+        web.testLocked(me)
           ? ''
           : section(
               'Konto anlegen oder neu setzen',
@@ -127,7 +127,7 @@ export function registerAdminRoutes(web: Web): void {
                   .reverse()
                   .map((r) => html`<option value="${r}">${ROLE_LABEL[r]}</option>`)}</select>
                 <label for="n-kennwort">Startkennwort (mindestens ${MIN_PASSWORD_LENGTH} Zeichen)</label><input id="n-kennwort" name="kennwort" type="password" minlength="${MIN_PASSWORD_LENGTH}" required autocomplete="new-password">
-                <label class="inline" for="n-test"><input id="n-test" name="testkonto" type="checkbox" value="1"> Testkonto der Prüfinstanz (arbeitet nur mit Testdaten, nie mit Verwaltungsrechten)</label>
+                <label class="inline" for="n-test"><input id="n-test" name="testkonto" type="checkbox" value="1"> Testkonto der Prüfinstanz (verändert nur Testdaten${cfg.OKUN_ENV === 'production' ? '; in der Produktion ohne Verwaltungsrechte' : ''})</label>
                 <button type="submit" class="knopf knopf-haupt">Speichern</button>
               </form>`,
               { hint: 'Besteht das Konto bereits, werden Name, Rolle und Kennwort neu gesetzt und seine Sitzungen beendet. Rollen: Lesen (alles ansehen), Bearbeitung (Aufträge, Freigaben, Übernahmen), Verwaltung (Konten, Zugänge, Produkte).' },
@@ -150,7 +150,7 @@ export function registerAdminRoutes(web: Web): void {
       if (String(body.email ?? '').trim().toLowerCase() === me.email) throw new Error('Das eigene Konto lässt sich hier nicht neu setzen. Das Kennwort änderst du unter „Mein Konto“.');
       const problem = validatePassword(String(body.kennwort ?? ''));
       if (problem) throw new Error(problem);
-      const user = await upsertUser(db, { email: String(body.email ?? ''), displayName: body.name, role, password: String(body.kennwort), isTestAccount: body.testkonto === '1' });
+      const user = await upsertUser(db, { email: String(body.email ?? ''), displayName: body.name, role, password: String(body.kennwort), isTestAccount: body.testkonto === '1', allowAdminTestAccount: cfg.OKUN_ENV !== 'production' });
       await audit(db, me.email, 'konto.gesetzt', { type: 'user', id: user.id }, { rolle: role, testkonto: user.is_test_account });
       return `Konto ${user.email} gespeichert (${ROLE_LABEL[role as Role]}).`;
     }),
@@ -280,7 +280,7 @@ export function registerAdminRoutes(web: Web): void {
             { title: 'Versuche', cell: (j) => j.attempts, num: true },
             { title: 'Fehler', cell: (j) => globalRedactor.redact(j.last_error ?? '').slice(0, 400) },
             { title: 'Zeit', cell: (j) => fmtDateTime(j.finished_at) },
-            { title: 'Aktion', cell: (j) => (web.user(req).is_test_account ? '–' : html`<form method="post" action="/verwaltung/aufgaben/${j.id}/wiederholen" class="inline">${csrfField(csrf)}<button type="submit" class="knopf knopf-klein">Erneut einreihen</button></form>`) },
+            { title: 'Aktion', cell: (j) => (web.testLocked(web.user(req)) ? '–' : html`<form method="post" action="/verwaltung/aufgaben/${j.id}/wiederholen" class="inline">${csrfField(csrf)}<button type="submit" class="knopf knopf-klein">Erneut einreihen</button></form>`) },
           ],
           dead,
           'Keine gescheiterten Aufgaben.',

@@ -63,7 +63,7 @@ export function registerProductRoutes(web: Web): void {
         'Noch kein Produkt registriert.',
       )}
       ${
-        user.role === 'admin' && !user.is_test_account
+        user.role === 'admin' && !web.testLocked(user)
           ? section(
               'Produkt registrieren oder Beschreibung aktualisieren',
               html`<form method="post" action="/produkte" class="formular">${csrfField(req.session!.csrf)}
@@ -92,7 +92,7 @@ export function registerProductRoutes(web: Web): void {
     if (!product) return reply.callNotFound();
     const user = web.user(req);
     const csrf = req.session!.csrf;
-    const admin = user.role === 'admin' && !user.is_test_account;
+    const admin = user.role === 'admin' && !web.testLocked(user);
     const secrets = await vault.list(product.id);
     const find = (env: string, name: string) => secrets.find((s) => s.env === env && s.name === name);
     const envs = ENVS.filter((e) => product.envs[e]);
@@ -252,7 +252,7 @@ export function registerProductRoutes(web: Web): void {
         names,
       )}
       ${
-        user.is_test_account
+        web.testLocked(user)
           ? ''
           : html`<form method="post" action="/verwaltung/zugaenge" class="formular kompakt" autocomplete="off">${csrfField(req.session!.csrf)}
               <label for="z-name">Zugang<select id="z-name" name="name">${names.map((n) => html`<option value="${n}">${n}</option>`)}</select></label>
