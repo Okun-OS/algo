@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterAll } from 'vitest';
 
 /* Geprüftes Ziel der Tests: eine kleine Anwendung, deren Fehler sich gezielt ein- und ausschalten lassen,
  * samt Prüfkatalog. So lässt sich belegen, dass die Prüfinstanz jede Fehlerart findet – und nichts meldet,
@@ -222,9 +223,16 @@ export const CASES = `faelle:
       - erwarte_text: Stabil.
 `;
 
+// Jede Testdatei lädt dieses Modul für sich; nach ihren Tests verschwinden die angelegten Kataloge wieder.
+const created: string[] = [];
+afterAll(() => {
+  for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
 /** Legt den Prüfkatalog des Testziels in einem eigenen Verzeichnis an und liefert das Verzeichnis der Kataloge. */
 export function writeCatalog(overrides: { target?: string; settings?: string; functions?: string; cases?: string } = {}): string {
   const root = mkdtempSync(join(tmpdir(), 'okun-katalog-'));
+  created.push(root);
   const target = overrides.target ?? TARGET;
   mkdirSync(join(root, target, 'katalog'), { recursive: true });
   writeFileSync(join(root, target, 'einstellungen.yaml'), overrides.settings ?? SETTINGS);
