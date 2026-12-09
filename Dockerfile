@@ -1,7 +1,8 @@
 # Image für OKUN Intelligence: Oberfläche, Hintergrundaufgaben (Radar, Leitagent) und Prüfinstanz.
 #
-# Vorschlag für den Aufbau. In der Entwicklungsumgebung ließ sich das Image nicht bauen (dort läuft kein
-# Docker); vor der ersten Verwendung einmal bauen und starten: docker compose up --build (siehe README.md).
+# Vorschlag für den Aufbau. Prüfstand: Die CI baut das Image bei jedem Push, startet es mit Datenbank und
+# Migration und lässt die Prüfinstanz darin den Prüfkatalog ausführen (Aufgabe „image“ in
+# .github/workflows/ci.yml). Auf einer Hosting-Plattform lief das Image noch nicht.
 #
 # Aufbau des Images
 #   /app/dist                      übersetztes Programm (npm run build)

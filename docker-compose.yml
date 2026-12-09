@@ -1,5 +1,6 @@
 # Lokale Einrichtung mit Docker (Vorschlag): PostgreSQL 16 und die Anwendung aus dem Dockerfile.
-# Stand: in der Entwicklungsumgebung nicht ausgeführt (dort läuft kein Docker).
+# Prüfstand: Die CI startet diese Einrichtung bei jedem Push, auch die Prüfinstanz als eigenen Dienst
+# (Aufgabe „image“ in .github/workflows/ci.yml).
 #
 #   docker compose up --build -d              Datenbank, Migration, Oberfläche mit Hintergrundaufgaben
 #   docker compose --profile pruefung up -d   zusätzlich die Prüfinstanz als eigener Dienst
