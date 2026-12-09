@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cancelOrder, getEvents, getOrder } from '../../src/lead/orders.js';
 import { type Failure } from '../../src/qa/runner.js';
-import { type FindingListRow, type QaDeps, createQaGateway, decideReference, describeRun, executeRun, getRun, handOver, listFindings, listReferences, scheduleDue, setFindingStatus } from '../../src/qa/service.js';
+import { type FindingListRow, type QaDeps, createQaGateway, decideReference, describeRun, executeRun, getRun, handOver, listFindings, listReferences, requestRun, runImmediately, scheduleDue, setFindingStatus } from '../../src/qa/service.js';
 import { type TestDb, createTestDb } from '../helpers/db.js';
 import { qaDeps, registerTarget, runNow } from '../helpers/qa.js';
 import { ACCOUNT, type Defect, TARGET, TargetSite, writeCatalog } from '../helpers/ziel.js';
@@ -138,6 +138,30 @@ describe('Prüflauf gegen ein fehlerfreies Ziel', () => {
     // Nach zwei nicht erreichbaren Durchläufen in Folge bricht der Lauf ab, statt jeden Fall auf die Zeitgrenze laufen zu lassen.
     expect(results.length).toBeLessThanOrEqual(2);
     expect((await listFindings(t.db)).length).toBe(before);
+  });
+});
+
+describe('Lauf über die Kommandozeile', () => {
+  let t: TestDb;
+  let deps: QaDeps;
+  beforeAll(async () => {
+    t = await createTestDb();
+    deps = await qaDeps(t, catalogDir);
+  });
+  afterAll(() => t.drop());
+
+  it('entsteht als laufend und nie in der Warteschlange – eine gleichzeitig laufende Prüfinstanz kann ihn nicht ebenfalls beginnen', async () => {
+    const request = { target: TARGET, env: 'local' as const, scope: 'auswahl' as const, cases: ['schnittstelle'], trigger: 'manual' as const, baseUrl: site.url };
+    const run = await runImmediately(deps, { ...request, requestedBy: 'kommandozeile' });
+    expect(run).toMatchObject({ status: 'passed', requested_by: 'kommandozeile', error: null });
+    expect(run.started_at).not.toBeNull();
+    expect(run.summary).toMatchObject({ faelle: 1, bestanden: 1 });
+    // Für diesen Lauf gibt es keine Aufgabe, die ein anderer Prozess abholen könnte.
+    expect((await t.db.query(`select 1 from job where kind = 'qa.run'`)).rowCount).toBe(0);
+    // Ein angeforderter Lauf wartet dagegen mit einer Aufgabe auf die Prüfinstanz.
+    const queued = await requestRun(deps, request);
+    expect(await getRun(t.db, queued)).toMatchObject({ status: 'queued', started_at: null });
+    expect((await t.db.query(`select 1 from job where kind = 'qa.run' and status = 'queued'`)).rowCount).toBe(1);
   });
 });
 

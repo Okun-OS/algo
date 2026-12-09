@@ -3,7 +3,7 @@ import { Worker } from '../jobs.js';
 import { createLead } from '../lead/runtime.js';
 import { Vault } from '../lead/vault.js';
 import { QA_ENVS, type QaEnv, SELF_TARGET, type Scope, coverage, listTargets, loadCatalog } from '../qa/catalog.js';
-import { type QaDeps, describeRun, dirOf, envLabel, executeRun, listFindings, listRuns, registerQa, requestRun, runResults, storeAccount } from '../qa/service.js';
+import { type QaDeps, describeRun, dirOf, envLabel, listFindings, listRuns, registerQa, runImmediately, runResults, storeAccount } from '../qa/service.js';
 import { createRadar } from '../radar/runtime.js';
 import { bounded, runUntilSignal } from '../service.js';
 import { SecretValue } from '../util/redact.js';
@@ -36,12 +36,9 @@ export const commands: Record<string, Command> = {
     const cases = str(flags.faelle)?.split(',').map((s) => s.trim()).filter(Boolean) ?? null;
     const scope: Scope = cases ? 'auswahl' : str(flags.umfang) === 'rauchtest' ? 'rauchtest' : 'vollstaendig';
     const env = qaEnv(str(flags.umgebung), 'local');
-    const id = await requestRun(d, { target, env, scope, cases, trigger: 'manual', baseUrl: str(flags.adresse), requestedBy: 'kommandozeile' });
-    const run = await executeRun(d, id);
-    if (!run) throw new Error('Der Lauf wurde nicht ausgeführt.');
-    // Der Lauf ist in diesem Prozess erledigt; die eingereihte Aufgabe dazu entfällt.
-    await ctx.db.query(`update job set status = 'done', finished_at = now() where kind = 'qa.run' and dedupe_key = $1 and status = 'queued'`, [`qa:${id}`]);
-    const results = await runResults(ctx.db, id);
+    // Der Lauf entsteht nicht in der Warteschlange: Eine gleichzeitig laufende Prüfinstanz greift ihn nicht auf.
+    const run = await runImmediately(d, { target, env, scope, cases, trigger: 'manual', baseUrl: str(flags.adresse), requestedBy: 'kommandozeile' });
+    const results = await runResults(ctx.db, run.id);
     if (flags.json) {
       out(JSON.stringify({ lauf: run.id, ziel: run.target, umgebung: run.env, version: run.version, status: run.status, zusammenfassung: run.summary, fehler: run.error, ergebnisse: results.map((r) => ({ fall: r.case_id, ansicht: r.viewport, status: r.status, versuche: r.attempts, meldung: r.message })) }, null, 2));
     } else {

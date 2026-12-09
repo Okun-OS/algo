@@ -211,15 +211,20 @@ export interface RunRequest {
   hint?: string;
 }
 
+/** Legt einen Lauf an: wartend (die Prüfinstanz holt ihn ab) oder bereits laufend (dieser Prozess führt ihn aus). */
+async function insertRun(deps: Pick<QaDeps, 'cfg' | 'db'>, r: RunRequest, status: 'queued' | 'running'): Promise<RunRow> {
+  const baseUrl = r.baseUrl ?? (await resolveBaseUrl(deps, r.target, r.env));
+  return one<RunRow>(
+    deps.db,
+    `insert into qa_run (target, env, base_url, trigger, status, scope, cases, order_id, requested_by, version, summary, started_at)
+     values ($1, $2, $3, $4, $11::text, $5, $6, $7, $8, $9, $10, case when $11::text = 'running' then now() end) returning *`,
+    [r.target, r.env, baseUrl, r.trigger, r.scope, r.cases ? JSON.stringify(r.cases) : null, r.orderId ?? null, r.requestedBy ?? ACTOR, r.version ?? null, JSON.stringify(r.hint ? { hinweis: r.hint } : {}), status],
+  );
+}
+
 /** Fordert einen Lauf an; die Prüfinstanz führt ihn aus, sobald sie frei ist. */
 export async function requestRun(deps: Pick<QaDeps, 'cfg' | 'db'>, r: RunRequest): Promise<string> {
-  const baseUrl = r.baseUrl ?? (await resolveBaseUrl(deps, r.target, r.env));
-  const row = await one<{ id: string }>(
-    deps.db,
-    `insert into qa_run (target, env, base_url, trigger, status, scope, cases, order_id, requested_by, version, summary)
-     values ($1, $2, $3, $4, 'queued', $5, $6, $7, $8, $9, $10) returning id`,
-    [r.target, r.env, baseUrl, r.trigger, r.scope, r.cases ? JSON.stringify(r.cases) : null, r.orderId ?? null, r.requestedBy ?? ACTOR, r.version ?? null, JSON.stringify(r.hint ? { hinweis: r.hint } : {})],
-  );
+  const row = await insertRun(deps, r, 'queued');
   await enqueue(deps.db, 'qa.run', { runId: row.id }, { dedupeKey: `qa:${row.id}`, maxAttempts: 2 });
   return row.id;
 }
@@ -570,9 +575,24 @@ async function processFindings(deps: QaDeps, run: RunRow, catalog: Catalog, resu
 
 /** Führt einen angeforderten Lauf aus. */
 export async function executeRun(deps: QaDeps, runId: string): Promise<RunRow | undefined> {
+  const run = await maybeOne<RunRow>(deps.db, `update qa_run set status = 'running', started_at = now() where id = $1 and status = 'queued' returning *`, [runId]);
+  // Ohne Treffer hat ein anderer Prozess den Lauf schon begonnen, oder er ist erledigt.
+  if (!run) return getRun(deps.db, runId);
+  return performRun(deps, run);
+}
+
+/**
+ * Legt einen Lauf an und führt ihn sofort in diesem Prozess aus (Kommandozeile). Der Lauf steht nie in der
+ * Warteschlange: Eine gleichzeitig laufende Prüfinstanz kann ihn deshalb nicht ebenfalls beginnen.
+ */
+export async function runImmediately(deps: QaDeps, r: RunRequest): Promise<RunRow> {
+  const run = await insertRun(deps, r, 'running');
+  return (await performRun(deps, run)) ?? run;
+}
+
+/** Arbeitet einen Lauf ab, den dieser Prozess begonnen hat, und hält das Ergebnis fest. */
+async function performRun(deps: QaDeps, run: RunRow): Promise<RunRow | undefined> {
   const { db, log } = deps;
-  const run = await maybeOne<RunRow>(db, `update qa_run set status = 'running', started_at = now() where id = $1 and status = 'queued' returning *`, [runId]);
-  if (!run) return getRun(db, runId);
   const fetchImpl = deps.fetchImpl ?? fetch;
   const saved: { result: CaseResult; id: string }[] = [];
   const count = (status: CaseResult['status']) => saved.filter((s) => s.result.status === status).length;
