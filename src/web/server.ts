@@ -100,12 +100,15 @@ export async function buildServer(deps: WebDeps): Promise<Web> {
     // Die Live-Ansicht verbindet sich per WebSocket mit dieser Instanz; ältere Browser brauchen dafür die ausdrückliche Angabe.
     const host = origin ? new URL(origin).host : typeof req.headers.host === 'string' && /^[\w.-]+(:\d{1,5})?$/.test(req.headers.host) ? req.headers.host : null;
     const socketSource = host ? ` ${secure ? 'wss' : 'ws'}://${host}` : '';
+    // Die Abschottung des Fensters beachten Browser nur über HTTPS und auf dem eigenen Rechner. Unter einer anderen
+    // unverschlüsselten Adresse (etwa zwischen Containern) ignorieren sie die Angabe und melden auf jeder Seite einen Fehler.
+    const isolatable = secure || (host !== null && /^(localhost|[\w-]+\.localhost|127(\.\d{1,3}){3})(:\d{1,5})?$/.test(host));
     reply.headers({
       'content-security-policy': `default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'${socketSource}; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'`,
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'x-frame-options': 'DENY',
-      'cross-origin-opener-policy': 'same-origin',
+      ...(isolatable ? { 'cross-origin-opener-policy': 'same-origin' } : {}),
       ...(secure ? { 'strict-transport-security': 'max-age=31536000; includeSubDomains' } : {}),
     });
   });

@@ -123,6 +123,17 @@ describe('Anmeldung und Schutz der Oberfläche', () => {
     expect(res.body).not.toMatch(/\son[a-z]+="/);
   });
 
+  it('sendet die Abschottung des Fensters nur dort, wo Browser sie beachten', async () => {
+    const c = await site.loggedIn('viewer');
+    const isolation = async (host: string) => (await c.get('/', { host })).headers['cross-origin-opener-policy'];
+    expect(await isolation('127.0.0.1:8080')).toBe('same-origin');
+    expect(await isolation('localhost:8080')).toBe('same-origin');
+    // Unverschlüsselt unter einem anderen Namen – etwa zwischen Containern – ignorieren Browser die Angabe und
+    // melden auf jeder Seite einen Fehler in der Konsole; die Prüfinstanz wertet ihn als Fehler der Seite.
+    expect(await isolation('app:8080')).toBeUndefined();
+    expect(await isolation('192.168.1.20:8080')).toBeUndefined();
+  });
+
   it('beschränkt Funktionen nach Rolle', async () => {
     const viewer = await site.loggedIn('viewer');
     expect((await viewer.get('/auftraege')).status).toBe(200);
@@ -171,7 +182,10 @@ describe('Anmeldung und Schutz der Oberfläche', () => {
       // Das Kennwort ist unverändert: Die Anmeldung gelingt weiter.
       await prod.loggedIn('test');
       // Lesen bleibt möglich – die Prüfinstanz prüft die Live-Version mit diesem Konto.
-      expect((await test.get('/markt')).status).toBe(200);
+      const market = await test.get('/markt');
+      expect(market.status).toBe(200);
+      // Über HTTPS gilt die Abschottung des Fensters unabhängig vom Namen der Instanz.
+      expect(market.headers['cross-origin-opener-policy']).toBe('same-origin');
 
       // In der Produktion entsteht kein Testkonto mit Verwaltungsrechten.
       const admin = await prod.loggedIn('admin');
