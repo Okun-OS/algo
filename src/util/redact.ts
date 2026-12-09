@@ -56,9 +56,18 @@ export const globalRedactor = new Redactor();
 export class SecretValue {
   readonly #value: string;
 
-  constructor(value: string) {
+  constructor(value: string, register = true) {
     this.#value = value;
-    globalRedactor.register(value);
+    if (register) globalRedactor.register(value);
+  }
+
+  /**
+   * Hülle für Werte, die nicht geheim sein müssen (z. B. Konfigurationswerte neben Geheimnissen):
+   * vor versehentlicher Ausgabe geschützt, aber ohne Eintrag in der Schwärzungsliste, damit
+   * gewöhnliche Wörter in Protokollen lesbar bleiben.
+   */
+  static unregistered(value: string): SecretValue {
+    return new SecretValue(value, false);
   }
 
   reveal(): string {

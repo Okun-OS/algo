@@ -25,15 +25,19 @@ export async function enqueue(
   payload: Record<string, unknown> = {},
   opts: EnqueueOptions = {},
 ): Promise<number | undefined> {
-  const row = await maybeOne<{ id: number }>(
+  // Trifft der Schlüssel auf einen offenen Job, geht der Weckruf nicht verloren: Ein wartender Job
+  // wird vorgezogen, ein gerade laufender wird nach seinem Ende erneut eingereiht.
+  const row = await maybeOne<{ id: number; inserted: boolean }>(
     q,
     `insert into job (kind, payload, dedupe_key, run_at, max_attempts)
      values ($1, $2, $3, coalesce($4, now()), $5)
-     on conflict (dedupe_key) where status in ('queued', 'running') do nothing
-     returning id`,
+     on conflict (dedupe_key) where status in ('queued', 'running') do update set
+       run_at = case when job.status = 'queued' then least(job.run_at, excluded.run_at) else job.run_at end,
+       again_at = case when job.status = 'running' then least(coalesce(job.again_at, excluded.run_at), excluded.run_at) else job.again_at end
+     returning id, (xmax = 0) as inserted`,
     [kind, JSON.stringify(payload), opts.dedupeKey ?? null, opts.runAt ?? null, opts.maxAttempts ?? 5],
   );
-  return row?.id;
+  return row?.inserted ? row.id : undefined;
 }
 
 /** Fehler, bei dem ein erneuter Versuch sinnlos ist (z. B. ungültige Eingabe). */
@@ -145,8 +149,12 @@ export class Worker {
     try {
       if (!handler) throw new PermanentJobError(`Kein Handler für ${job.kind}`);
       await handler(job.payload, job);
+      // Kam während der Ausführung ein Weckruf mit demselben Schlüssel, läuft der Job erneut.
       await this.db.query(
-        `update job set status = 'done', finished_at = now(), locked_by = null, locked_until = null
+        `update job set status = case when again_at is null then 'done' else 'queued' end,
+                run_at = coalesce(again_at, run_at), attempts = case when again_at is null then attempts else 0 end,
+                finished_at = case when again_at is null then now() else null end,
+                again_at = null, locked_by = null, locked_until = null
          where id = $1`,
         [job.id],
       );

@@ -14,6 +14,8 @@ const schema = z.object({
   /** Laufzeitdaten: Browser-Profile, Arbeitsverzeichnisse. */
   OKUN_DATA_DIR: z.string().default('./var'),
   OKUN_CHROMIUM_PATH: z.string().optional(),
+  /** Proxy für die Browser-Sitzungen des Leitagenten und der Prüfinstanz (falls das Netz einen verlangt). */
+  OKUN_BROWSER_PROXY: z.string().optional(),
   /** Kontaktangabe im User-Agent des Radars, damit Seitenbetreiber uns erreichen können. */
   OKUN_CONTACT: z.string().optional(),
   /** Vollständiger User-Agent des Radars; überschreibt die aus Name und Kontakt gebildete Angabe. */

@@ -71,4 +71,20 @@ describe('Warteschlange', () => {
     expect(ran).toBe(true);
     expect(await status(id)).toMatchObject({ status: 'done', attempts: 2 });
   });
+  it('verliert keinen Weckruf: wartende Jobs werden vorgezogen, laufende danach erneut ausgeführt', async () => {
+    const worker = new Worker(t.db, createLogger('silent'));
+    let runs = 0;
+    worker.register('test.wake', async () => {
+      runs += 1;
+      // Während der Ausführung trifft ein Weckruf mit demselben Schlüssel ein.
+      if (runs === 1) expect(await enqueue(t.db, 'test.wake', {}, { dedupeKey: 'wecken' })).toBeUndefined();
+    });
+    const id = (await enqueue(t.db, 'test.wake', {}, { dedupeKey: 'wecken', runAt: new Date(Date.now() + 3_600_000) }))!;
+    expect(await worker.runOnce()).toBe(false);
+    // Ein sofortiger Weckruf zieht den wartenden Job vor.
+    expect(await enqueue(t.db, 'test.wake', {}, { dedupeKey: 'wecken' })).toBeUndefined();
+    expect(await worker.drain()).toBe(2);
+    expect(runs).toBe(2);
+    expect((await status(id)).status).toBe('done');
+  });
 });
