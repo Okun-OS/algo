@@ -11,6 +11,8 @@ interface Rule {
 export interface RobotsPolicy {
   isAllowed(pathAndQuery: string): boolean;
   crawlDelaySeconds: number | null;
+  /** Gesetzt, wenn robots.txt nicht abrufbar war (Netzfehler, 5xx): dann wird nichts abgerufen. */
+  unavailable?: string;
 }
 
 const ALLOW_ALL: RobotsPolicy = { isAllowed: () => true, crawlDelaySeconds: null };
@@ -108,11 +110,12 @@ export class RobotsCache {
     if (hit && hit.expires > Date.now()) return hit.policy;
     let policy: RobotsPolicy;
     const res = await this.fetchRobots(`${origin}/robots.txt`).catch(() => null);
-    if (!res) policy = DISALLOW_ALL;
-    else if (res.status >= 500) policy = DISALLOW_ALL;
+    if (!res) policy = { ...DISALLOW_ALL, unavailable: 'Host nicht erreichbar' };
+    else if (res.status >= 500) policy = { ...DISALLOW_ALL, unavailable: `HTTP ${res.status}` };
     else if (res.status >= 400) policy = ALLOW_ALL;
     else policy = parseRobots(res.body, this.userAgentToken);
-    this.cache.set(origin, { policy, expires: Date.now() + this.ttlMs });
+    // Eine Störung wird nur kurz vorgehalten, damit der nächste Abruf sie erneut prüft.
+    this.cache.set(origin, { policy, expires: Date.now() + (policy.unavailable ? Math.min(this.ttlMs, 5 * 60 * 1000) : this.ttlMs) });
     return policy;
   }
 }

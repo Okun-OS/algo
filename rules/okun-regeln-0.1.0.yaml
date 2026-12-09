@@ -168,6 +168,12 @@ entscheidung:
       wenn: { belegstaerke: [unzureichend] }
       begruendung: Die Datenbasis trägt keine Aussage zur Marktverbreitung.
     - id: E2
+      ergebnis: nicht_bewertbar
+      wenn: { relevanz: [unbekannt] }
+      begruendung: >
+        Die Marktverbreitung ist ausgewiesen. Ohne Zuordnung zum Leistungskatalog eines Bereichs
+        lässt sich daraus keine Handlungsempfehlung für OKUN ableiten.
+    - id: E3
       ergebnis: ausbauen
       wenn:
         okun.angebot: [aktiv]
@@ -176,30 +182,32 @@ entscheidung:
         fenster.klasse: [mehrjaehrig, mittel, unbestimmt]
         wirtschaft.status: [ueber_schwelle, ueber_basis]
       begruendung: Eigenes Angebot mit messbar positiver Wirkung in einem tragfähigen Markt.
-    - id: E3
+    - id: E4
       ergebnis: zurueckstellen
       wenn:
         fenster.klasse: [kurz]
         fenster.pilot_erreichbar: [nein]
       begruendung: Das erwartete Nachfragefenster endet vor dem frühesten bezahlten Piloten.
-    - id: E4
+    - id: E5
       ergebnis: zurueckstellen
       wenn:
         markt.phase: [rueckgang]
-        okun.angebot: [keins, geplant, unbekannt]
-      begruendung: Die Verbreitung ist gegenüber dem Höchststand deutlich zurückgegangen.
-    - id: E5
+        wirkung.status: [neutral, negativ, nicht_messbar]
+      begruendung: >
+        Die Verbreitung ist gegenüber dem Höchststand deutlich zurückgegangen, und eine positive
+        eigene Wirkung ist nicht belegt.
+    - id: E6
       ergebnis: zurueckstellen
       wenn:
         wirtschaft.status: [unter_schwelle]
         wirkung.status: [neutral, negativ, nicht_messbar]
       begruendung: Der gemessene Deckungsbeitrag je Kapazitätseinheit liegt unter der Schwelle.
-    - id: E6
+    - id: E7
       ergebnis: zurueckstellen
       wenn:
         relevanz: [gering]
       begruendung: Dem Bereich ist weder ein Angebot noch eine Fähigkeit zu diesem Merkmal zugeordnet.
-    - id: E7
+    - id: E8
       ergebnis: jetzt_testen
       wenn:
         relevanz: [hoch, mittel]
@@ -211,7 +219,7 @@ entscheidung:
       begruendung: >
         Wachsendes Merkmal ohne eigenes Angebot; ein bezahlter Pilot ist innerhalb des Fensters
         erreichbar und liefert den ersten Nachweis der Zahlungsbereitschaft.
-    - id: E8
+    - id: E9
       ergebnis: jetzt_testen
       wenn:
         okun.angebot: [aktiv]
@@ -221,18 +229,26 @@ entscheidung:
       begruendung: >
         Eigenes Angebot in wachsendem Markt, aber ohne eigene Ergebnisdaten; ein bezahlter Pilot
         mit Auswertung schließt die Lücke.
-    - id: E9
+    - id: E10
       ergebnis: gezielt_vorbereiten
       wenn:
-        relevanz: [hoch, mittel, unbekannt]
+        relevanz: [hoch, mittel]
+        okun.angebot: [keins, geplant]
         markt.phase: [entstehung, wachstum, verbreitet]
         markt.trend: [steigend, stabil, unbekannt]
         fenster.klasse: [mehrjaehrig, mittel, unbestimmt]
-        okun.angebot: [keins, geplant, unbekannt]
       begruendung: >
-        Das Merkmal ist am Markt sichtbar; für einen Test fehlen noch Voraussetzungen
-        (Vorlauf, Belegstärke oder Zuordnung zum eigenen Angebot).
-    - id: E10
+        Das Merkmal ist am Markt sichtbar und passt zum Bereich; für einen Test fehlen noch
+        Voraussetzungen (Trend, Vorlauf oder Belegstärke).
+    - id: E11
+      ergebnis: gezielt_vorbereiten
+      wenn:
+        okun.angebot: [aktiv]
+        wirkung.status: [nicht_messbar]
+      begruendung: >
+        Eigenes Angebot ohne messbare Wirkung: Vor einer Entscheidung über Ausbau oder Rückbau
+        sind die eigenen Ergebnisdaten herzustellen.
+    - id: E12
       ergebnis: zurueckstellen
       wenn: {}
       begruendung: Kein Kriterium für Handlungsbedarf erfüllt.
@@ -437,7 +453,6 @@ taxonomie:
         - '(im )?Abo(nnement)?(modell)?'
         - 'Subscription'
         - 'Retainer'
-        - 'as a Service'
     - key: kostenloses-erstgespraech
       label: Kostenloses Erstgespräch oder Potenzialanalyse
       art: vertriebsansatz

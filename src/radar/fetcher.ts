@@ -133,7 +133,12 @@ export class PageFetcher {
       await response.body?.cancel().catch(() => undefined);
       return { status: 'unsupported_content', httpStatus: response.status, message: `Inhaltstyp ${contentType}` };
     }
-    const body = await readLimited(response, this.opts.maxBytes);
+    let body: string | null;
+    try {
+      body = await readLimited(response, this.opts.maxBytes);
+    } catch (err) {
+      return { status: 'network_error', httpStatus: response.status, message: `Übertragung abgebrochen: ${errorMessage(err)}` };
+    }
     if (body === null) return { status: 'too_large', httpStatus: response.status, message: `Antwort größer als ${this.opts.maxBytes} Byte.` };
     if (this.opts.respectTdmReservation !== false && /<meta[^>]+name=["']tdm-reservation["'][^>]+content=["']1["']/i.test(body)) {
       return { status: 'tdm_reserved', httpStatus: response.status, message: 'Der Betreiber hat die maschinelle Auswertung vorbehalten (Meta-Angabe).' };
@@ -174,6 +179,9 @@ export class PageFetcher {
       return { status: 'error', message: 'Private oder lokale Adressen werden nicht abgerufen.' };
     }
     const policy = await this.robots.policyFor(url);
+    if (policy.unavailable) {
+      return { status: 'network_error', message: `robots.txt nicht abrufbar (${policy.unavailable}); ohne sie wird die Seite nicht abgerufen.` };
+    }
     if (!policy.isAllowed(url.pathname + url.search)) {
       return { status: 'robots_blocked', message: 'Abruf laut robots.txt nicht erlaubt.' };
     }

@@ -1,8 +1,8 @@
 import { type Db, many, maybeOne, one } from '../db.js';
-import { digest } from '../util/canonical.js';
+import { canonicalJson, digest } from '../util/canonical.js';
 import { type Log } from '../util/log.js';
 import { extractPending } from './collect.js';
-import { type Area, type EvaluationInputs, type EvaluationResult, evaluate } from './evaluate.js';
+import { type Area, type EvaluationInputs, type EvaluationResult, evaluate, materialInputs } from './evaluate.js';
 import { type DataGap } from './requirements.js';
 import { type LoadedRuleset, loadRulesetVersion, registerRuleset } from './rules.js';
 import { type ContextOptions, buildContext, inputsFor, segmentsOf } from './state.js';
@@ -17,7 +17,14 @@ export interface EvaluateAllOptions extends ContextOptions {
   backtest?: boolean;
   features?: string[];
   segments?: string[];
+  /**
+   * Nach so vielen Tagen erhält eine Bewertung auch ohne geänderte Datenlage einen neuen Stand,
+   * damit stichtagsbezogene Angaben (Termine, Zeiträume) nicht veralten. Vorschlag: 7.
+   */
+  refreshDays?: number;
 }
+
+export const DEFAULT_REFRESH_DAYS = 7;
 
 export interface EvaluateAllResult {
   evaluated: number;
@@ -31,12 +38,16 @@ interface LatestEvaluation {
   id: string;
   input_digest: string;
   ruleset_version: string;
+  as_of: Date;
+  entscheidung: EvaluationResult['entscheidung'];
 }
 
 /**
- * Bewertet alle Merkmale je Segment und Bereich zum Stichtag. Eine Bewertung entsteht nur,
- * wenn sich Eingaben oder Regelversion gegenüber dem letzten Stand geändert haben; sie erhält
- * dann einen eigenen Stand und verweist auf ihren Vorgänger. Frühere Stände bleiben unverändert.
+ * Bewertet alle Merkmale je Segment und Bereich zum Stichtag. Ein neuer Stand entsteht nur,
+ * wenn sich die Datenlage oder die Regelversion geändert hat, wenn dieselbe Datenlage zum neuen
+ * Stichtag zu einer anderen Entscheidung führt (z. B. weil Abschlüsse aus dem Zeitraum fallen)
+ * oder wenn der letzte Stand älter als die Auffrischungsfrist ist. Er verweist auf seinen
+ * Vorgänger; frühere Stände bleiben unverändert. Sonst wird der bestehende Stand bestätigt.
  */
 export async function evaluateAll(deps: { db: Db; ruleset: LoadedRuleset; log: Log }, opts: EvaluateAllOptions): Promise<EvaluateAllResult> {
   const { db, ruleset } = deps;
@@ -52,6 +63,8 @@ export async function evaluateAll(deps: { db: Db; ruleset: LoadedRuleset; log: L
   const full = !opts.features && !opts.segments;
 
   const out: EvaluateAllResult = { evaluated: 0, created: 0, unchanged: 0, recommendations: 0, openGaps: 0 };
+  const refreshMs = (opts.refreshDays ?? DEFAULT_REFRESH_DAYS) * 86_400_000;
+  const confirmed: string[] = [];
   const seenGaps = new Map<string, { gap: DataGap; subject: EvaluationInputs['subject'] }>();
 
   for (const segment of segments) {
@@ -59,12 +72,12 @@ export async function evaluateAll(deps: { db: Db; ruleset: LoadedRuleset; log: L
       for (const area of areas) {
         const subject = { featureKey: feature.key, segment, area };
         const inputs = inputsFor(ctx, ruleset, subject);
-        const inputDigest = digest({ regelversion: ruleset.rules.version, inputs });
+        const inputDigest = digest({ regelversion: ruleset.rules.version, inputs: materialInputs(inputs) });
         out.evaluated += 1;
 
         const latest = await maybeOne<LatestEvaluation>(
           db,
-          `select id, input_digest, ruleset_version from evaluation
+          `select id, input_digest, ruleset_version, as_of, result->'entscheidung' as entscheidung from evaluation
            where feature_key = $1 and segment = $2 and area is not distinct from $3 and is_backtest = $4
              and ($4 = false or as_of = $5)
            order by created_at desc, id desc limit 1`,
@@ -72,8 +85,14 @@ export async function evaluateAll(deps: { db: Db; ruleset: LoadedRuleset; log: L
         );
         const result = evaluate(inputs, ruleset.rules);
         for (const gap of result.datenluecken) if (!seenGaps.has(gap.key)) seenGaps.set(gap.key, { gap, subject });
-        if (latest && latest.input_digest === inputDigest) {
+        if (
+          latest &&
+          latest.input_digest === inputDigest &&
+          canonicalJson(latest.entscheidung) === canonicalJson(result.entscheidung) &&
+          (backtest || asOf.getTime() - latest.as_of.getTime() < refreshMs)
+        ) {
           out.unchanged += 1;
+          confirmed.push(latest.id);
           continue;
         }
 
@@ -81,8 +100,8 @@ export async function evaluateAll(deps: { db: Db; ruleset: LoadedRuleset; log: L
           const evaluation = await one<{ id: string }>(
             q,
             `insert into evaluation (feature_key, segment, area, as_of, ruleset_version, input_digest, result_digest,
-                                     inputs, result, trigger, is_backtest, supersedes_id)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+                                     inputs, result, trigger, is_backtest, supersedes_id, confirmed_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $4) returning id`,
             [
               feature.key,
               segment,
@@ -128,6 +147,9 @@ export async function evaluateAll(deps: { db: Db; ruleset: LoadedRuleset; log: L
     }
   }
 
+  if (confirmed.length && !backtest) {
+    await db.query('update evaluation set confirmed_at = greatest(confirmed_at, $1) where id = any($2::uuid[])', [asOf, confirmed]);
+  }
   if (!backtest) {
     // Mit vorhandenem Katalog lösen bereichsbezogene Empfehlungen die bereichsübergreifenden ab.
     if (ctx.catalog) {

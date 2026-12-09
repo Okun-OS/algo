@@ -170,4 +170,31 @@ describe('Rücktest zum früheren Stichtag', () => {
     const res = await evaluateAll(radar, { asOf: new Date('2026-10-01T00:00:00Z'), trigger: 'ruecktest', backtest: true, features: ['ki-agenten'], segments: ['ki'], allowTestData: true });
     expect(res).toMatchObject({ created: 0, unchanged: 1 });
   });
+  it('bestätigt den Stand nach erneuter Prüfung ohne Änderung und frischt ihn erst nach Ablauf der Frist auf', async () => {
+    const radar = await testRadar(t.db);
+    await evaluateAll(radar, { asOf: NOW, trigger: 'geplant' });
+    const states = async () => (await t.db.query<{ n: number }>('select count(*) as n from evaluation where not is_backtest')).rows[0]!.n;
+    const before = await states();
+
+    // Einen Tag später werden alle Quellen erneut geprüft; der Inhalt ist unverändert.
+    const nextDay = new Date(NOW.getTime() + 86_400_000);
+    const recheck = await testRadar(t.db, { now: () => nextDay });
+    const sources = await t.db.query<{ id: string }>(`select id from source where kind = 'web_page'`);
+    for (const s of sources.rows) expect((await collectSource(recheck, s.id)).status).toBe('unchanged');
+
+    const confirmedAt = new Date(nextDay.getTime() + 3_600_000);
+    const same = await evaluateAll(radar, { asOf: confirmedAt, trigger: 'neue_beobachtung' });
+    expect(same.created).toBe(0);
+    expect(same.unchanged).toBe(same.evaluated);
+    expect(await states()).toBe(before);
+    // Die bestehenden Stände behalten ihren Stichtag und sind als bestätigt vermerkt.
+    const confirmed = await t.db.query<{ as_of: Date }>('select as_of from evaluation where confirmed_at = $1 and not is_backtest', [confirmedAt]);
+    expect(confirmed.rowCount).toBe(same.evaluated);
+    for (const row of confirmed.rows) expect(row.as_of.getTime()).toBeLessThan(confirmedAt.getTime());
+
+    // Nach Ablauf der Auffrischungsfrist entsteht ein neuer Stand mit aktuellem Stichtag.
+    const refreshed = await evaluateAll(radar, { asOf: new Date(NOW.getTime() + 8 * 86_400_000), trigger: 'geplant' });
+    expect(refreshed.created).toBe(refreshed.evaluated);
+    expect((await verifyAll(t.db)).failed).toEqual([]);
+  });
 });

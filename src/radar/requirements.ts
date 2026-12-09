@@ -183,17 +183,20 @@ export const gaps = {
         'und die Definition der direkten Kosten bestätigen.',
     };
   },
-  leadTime(area: string | null, featureKey: string, label: string): DataGap {
+  /** Ohne Merkmal: Es liegt noch gar keine Vorlaufangabe vor (eine Anforderung statt einer je Merkmal). */
+  leadTime(area: string | null, feature: { key: string; label: string } | null): DataGap {
     return {
-      key: `vorlauf:${area ?? 'alle'}:${featureKey}`,
+      key: feature ? `vorlauf:${area ?? 'alle'}:${feature.key}` : 'vorlauf',
       bewertung: 'zeitfenster',
-      fehlt: `Vorlauf bis zum frühesten bezahlten Pilot und bis zum regulär verkaufbaren Angebot für „${label}“ (${areaLabel(area)}).`,
+      fehlt: feature
+        ? `Vorlauf bis zum frühesten bezahlten Pilot und bis zum regulär verkaufbaren Angebot für „${feature.label}“ (${areaLabel(area)}).`
+        : 'Vorlaufzeiten je Bereich und Merkmal: Dauer bis zum frühesten bezahlten Pilot und bis zum regulär verkaufbaren Angebot.',
       ermoeglicht: 'Abgleich des Nachfragefensters mit den beiden Terminen und der gebundenen Kapazität.',
       kandidaten: ['Gemessene Vorlaufzeiten vergleichbarer Projekte aus der Projekterfassung', 'Schätzung der verantwortlichen Person, als Schätzung ausgewiesen'],
-      alternative: null,
+      alternative: 'Ohne Vorlaufangabe bleiben beide Termine und die Erreichbarkeit des Fensters „unbekannt“.',
       kosten: null,
       naechsterSchritt:
-        `Vorlaufangabe als CSV bereitstellen mit den Feldern bereich, merkmal (${featureKey}), pilot_tage, verkaufsreife_tage, aufwand_tage, grundlage (gemessen | geschaetzt | annahme), autor.`,
+        `Vorlaufangabe als CSV bereitstellen mit den Feldern bereich, merkmal${feature ? ` (${feature.key})` : ''}, pilot_tage, verkaufsreife_tage, aufwand_tage, grundlage (gemessen | geschaetzt | annahme), autor.`,
     };
   },
   analogs(have: number, need: number): DataGap {
@@ -209,7 +212,7 @@ export const gaps = {
       ],
       alternative: 'Fenster bleibt „unbestimmt“; die Empfehlung weist das als Unsicherheit aus.',
       kosten: 'Archivabruf kostenfrei; Branchenberichte je nach Herausgeber kostenpflichtig.',
-      naechsterSchritt: 'Archivnachladung für alle Quellen der Startliste starten (okun radar archiv) und vorhandene Branchenberichte benennen.',
+      naechsterSchritt: 'Nutzung des Internet Archive freigeben und die Historie nachladen (okun radar historie); vorhandene datierte Branchenberichte mit Zeitreihen benennen.',
     };
   },
   parameter(name: string, begruendung: string): DataGap {
@@ -225,3 +228,19 @@ export const gaps = {
     };
   },
 };
+
+/**
+ * Rangfolge der Datenanforderungen: zuerst, was die Bewertung insgesamt trägt, zuletzt einzelne
+ * ausgefallene Quellen. Die erste Anforderung bestimmt den nächsten Schritt einer Empfehlung.
+ */
+const GAP_RANK = ['stichprobe:', 'abdeckung:', 'katalog', 'vorlauf', 'vergleichsfaelle', 'crm:', 'finanzen:', 'parameter:', 'quelle:'];
+
+/** Rangfolge einer Datenanforderung: Was zuerst geklärt werden muss, steht vorn. */
+export function gapRank(key: string): number {
+  const i = GAP_RANK.findIndex((prefix) => key.startsWith(prefix));
+  return i === -1 ? GAP_RANK.length : i;
+}
+
+export function sortGaps(list: DataGap[]): DataGap[] {
+  return list.map((g, i) => ({ g, i })).sort((a, b) => gapRank(a.g.key) - gapRank(b.g.key) || a.i - b.i).map((x) => x.g);
+}

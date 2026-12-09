@@ -1,5 +1,5 @@
 import { round } from '../util/canonical.js';
-import { type DataGap, areaLabel, gaps } from './requirements.js';
+import { type DataGap, areaLabel, gaps, sortGaps } from './requirements.js';
 import { type Decision, type EvidenceStrength, type Feature, type Ruleset, type SourceRole, unconfirmedParameters } from './rules.js';
 import { DAYS_PER_MONTH, addDays, median, monthsBetween, wilson } from './stats.js';
 
@@ -103,6 +103,41 @@ export interface EvaluationInputs {
       basis: 'measured' | 'estimated' | 'assumption';
     }[];
   } | null;
+}
+
+/**
+ * Inhaltliche Eingaben ohne Abruf- und Stichtagszeitpunkte. Zwei Läufe mit derselben Datenlage
+ * ergeben denselben Schlüssel, auch wenn Quellen inzwischen erneut ohne Änderung geprüft wurden.
+ * Zeitreihen werden als Abstand zum Stichtag geführt, weil ihre Stützstellen mit ihm wandern.
+ */
+export function materialInputs(inputs: EvaluationInputs): unknown {
+  const daysBack = (iso: string) => Math.round((Date.parse(inputs.asOf) - Date.parse(iso)) / 86_400_000);
+  const point = (p: FeaturePoint) => ({
+    windowDays: p.windowDays,
+    providers: p.providers.map((x) => ({
+      domain: x.domain,
+      state: x.state,
+      sources: x.sources.map((c) => ({ locator: c.locator, role: c.role, perspective: c.perspective, origin: c.origin, contentHash: c.contentHash, present: c.present, evidence: c.evidence })),
+    })),
+  });
+  const series = (list: SeriesPoint[]) => list.map((x) => ({ tageZurueck: daysBack(x.asOf), zaehler: x.zaehler, nenner: x.nenner }));
+  return {
+    subject: inputs.subject,
+    knownProviders: inputs.knownProviders,
+    market: {
+      current: point(inputs.market.current),
+      previous: point(inputs.market.previous),
+      series: series(inputs.market.series),
+      seriesUsesCurrentProviderList: inputs.market.seriesUsesCurrentProviderList,
+    },
+    sourceHealth: { attempted: inputs.sourceHealth.attempted, failed: inputs.sourceHealth.failed.map((f) => ({ locator: f.locator, status: f.status })) },
+    analogs: inputs.analogs.map((a) => ({ featureKey: a.featureKey, label: a.label, series: series(a.series) })),
+    analogReports: inputs.analogReports,
+    catalog: inputs.catalog,
+    deals: inputs.deals,
+    finance: inputs.finance,
+    leadTimes: inputs.leadTimes,
+  };
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -252,8 +287,10 @@ export function evaluate(inputs: EvaluationInputs, rules: Ruleset): EvaluationRe
   if (zeitfenster.auswertbar < db.vergleichsfaelle.min_faelle) {
     datenluecken.push(gaps.analogs(zeitfenster.auswertbar, db.vergleichsfaelle.min_faelle));
   }
-  if (zeitfenster.vorlauf.pilotTage === null || zeitfenster.vorlauf.verkaufsreifeTage === null) {
-    datenluecken.push(gaps.leadTime(area, feature.key, feature.label));
+  if (!inputs.leadTimes) {
+    datenluecken.push(gaps.leadTime(null, null));
+  } else if (area && (okun.relevanz === 'hoch' || okun.relevanz === 'mittel') && (zeitfenster.vorlauf.pilotTage === null || zeitfenster.vorlauf.verkaufsreifeTage === null)) {
+    datenluecken.push(gaps.leadTime(area, feature));
   }
 
   const wirtschaftlichkeit = economics(inputs, rules);
@@ -319,11 +356,12 @@ export function evaluate(inputs: EvaluationInputs, rules: Ruleset): EvaluationRe
     unsicherheiten.push('Die Bewertung nutzt unbestätigte Parameter und ist deshalb vorläufig.');
   }
 
+  const offeneAnforderungen = sortGaps(dedupeGaps(datenluecken));
   const naechsterSchritt = renderNextStep(rules, decisionRule.ergebnis, {
     merkmal: feature.label,
     bereich: areaLabel(area),
     pilot_termin: zeitfenster.vorlauf.pilotTermin ? zeitfenster.vorlauf.pilotTermin.slice(0, 10) : 'noch nicht bestimmbar',
-    erste_luecke: datenluecken[0]?.naechsterSchritt ?? 'keine offene Datenanforderung',
+    erste_luecke: offeneAnforderungen[0]?.naechsterSchritt ?? 'keine offene Datenanforderung',
   });
 
   return {
@@ -345,7 +383,7 @@ export function evaluate(inputs: EvaluationInputs, rules: Ruleset): EvaluationRe
     },
     fakten,
     unsicherheiten,
-    datenluecken: dedupeGaps(datenluecken),
+    datenluecken: offeneAnforderungen,
     neubewertungsAusloeser: reevaluationTriggers(feature, inputs, verbreitung, rules),
   };
 }

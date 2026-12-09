@@ -67,6 +67,51 @@ describe('Bewertung: Datenbasis', () => {
   });
 });
 
+describe('Bewertung: Zuordnung zu OKUN und nächster Schritt', () => {
+  const market = { current: point(AS_OF, 20, 40), previous: point(PREV, 12, 40), series: [], seriesUsesCurrentProviderList: false };
+
+  it('leitet ohne Leistungskatalog keine Handlungsempfehlung ab, weist die Marktverbreitung aber aus', async () => {
+    const { rules } = await ruleset();
+    const r = evaluate(
+      baseInputs({ knownProviders: 40, market, sourceHealth: { attempted: 40, failed: [{ locator: 'https://weg.example/', status: 'http_error', at: AS_OF }] } }),
+      rules,
+    );
+    expect(r.verbreitung).toMatchObject({ zaehler: 20, nenner: 40, belastbarkeit: 'belastbar', trend: 'steigend' });
+    expect(r.entscheidung.ausgabe).toBe('nicht_bewertbar');
+    expect(r.entscheidung.begruendung).toContain('Leistungskatalog');
+    // Der nächste Schritt nennt die tragende Anforderung (Katalog), nicht die einzelne ausgefallene Quelle.
+    expect(r.datenluecken[0]!.key).toBe('katalog');
+    expect(r.datenluecken.at(-1)!.key).toBe('quelle:https://weg.example/');
+    expect(r.entscheidung.naechsterSchritt).toContain('Katalog als CSV');
+    expect(r.entscheidung.naechsterSchritt).not.toContain('weg.example');
+  });
+
+  it('fordert Vorlaufzeiten einmal an, solange keine vorliegen, und danach nur für passende Merkmale', async () => {
+    const { rules } = await ruleset();
+    const capability = { batchHash: 'k', offers: [{ offerKey: 'ki', area: 'systems' as const, name: 'KI-Team', status: 'capability', featureKeys: ['ki-agenten'] }] };
+    const none = evaluate(baseInputs({ knownProviders: 40, market, catalog: capability }, { area: 'systems' }), rules);
+    expect(none.datenluecken.map((g) => g.key)).toContain('vorlauf');
+    const other = { batchHash: 'l', rows: [] };
+    const relevant = evaluate(baseInputs({ knownProviders: 40, market, catalog: capability, leadTimes: other }, { area: 'systems' }), rules);
+    expect(relevant.datenluecken.map((g) => g.key)).toContain('vorlauf:systems:ki-agenten');
+    const irrelevant = evaluate(baseInputs({ knownProviders: 40, market, catalog: { batchHash: 'k', offers: [] }, leadTimes: other }, { area: 'systems' }), rules);
+    expect(irrelevant.datenluecken.some((g) => g.key.startsWith('vorlauf'))).toBe(false);
+    // Passt das Merkmal zum Bereich, fehlen aber Voraussetzungen, heißt die Empfehlung „gezielt vorbereiten“.
+    expect(relevant.entscheidung.ausgabe).toBe('gezielt_vorbereiten');
+    expect(relevant.entscheidung.naechsterSchritt).toContain('Vorlaufangabe');
+  });
+
+  it('verlangt für ein aktives Angebot ohne Ergebnisdaten zuerst die eigenen Daten', async () => {
+    const { rules } = await ruleset();
+    const active = { batchHash: 'k', offers: [{ offerKey: 'agenten', area: 'systems' as const, name: 'KI-Agenten', status: 'active', featureKeys: ['ki-agenten'] }] };
+    const stable = { current: point(AS_OF, 20, 40), previous: point(PREV, 20, 40), series: [], seriesUsesCurrentProviderList: false };
+    const r = evaluate(baseInputs({ knownProviders: 40, market: stable, catalog: active }, { area: 'systems' }), rules);
+    expect(r.okun).toMatchObject({ angebot: 'aktiv', relevanz: 'hoch' });
+    expect(r.entscheidung.ausgabe).toBe('gezielt_vorbereiten');
+    expect(r.datenluecken.map((g) => g.key)).toContain('crm:systems');
+  });
+});
+
 describe('Bewertung: Reproduzierbarkeit', () => {
   it('liefert für gleiche Eingaben das gleiche Ergebnis', async () => {
     const { rules } = await ruleset();

@@ -109,7 +109,12 @@ export class WaybackClient {
     const q = new URLSearchParams({ url, timestamp: stamp(target) });
     const res = await this.request(`${this.o.availabilityUrl}?${q.toString()}`);
     if (!res.ok) throw new Error(`Verfügbarkeitsabfrage: HTTP ${res.status}`);
-    const json = (await res.json()) as { archived_snapshots?: { closest?: { available?: boolean; status?: string; timestamp?: string; url?: string } } };
+    const json = (await res.json()) as {
+      error?: { code?: string; message?: string };
+      archived_snapshots?: { closest?: { available?: boolean; status?: string; timestamp?: string; url?: string } };
+    };
+    // Eine Störung des Archivs ist keine Aussage über den Bestand.
+    if (json.error) throw new Error(`Verfügbarkeitsabfrage: ${json.error.code ?? 'Fehler'} ${json.error.message ?? ''}`.trim());
     const c = json.archived_snapshots?.closest;
     if (!c?.available || c.status !== '200' || !c.timestamp || !/^\d{14}$/.test(c.timestamp)) return null;
     const original = c.url?.replace(/^https?:\/\/web\.archive\.org\/web\/\d+(?:[a-z]{2}_)?\//, '') ?? url;
