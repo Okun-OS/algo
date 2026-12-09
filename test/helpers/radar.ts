@@ -1,8 +1,10 @@
-import { type RadarDeps } from '../../src/radar/collect.js';
+import { type RadarDeps, collectSource } from '../../src/radar/collect.js';
 import { PageFetcher } from '../../src/radar/fetcher.js';
+import { evaluateAll } from '../../src/radar/pipeline.js';
 import { type LoadedRuleset, loadLatestRuleset } from '../../src/radar/rules.js';
 import { type Db } from '../../src/db.js';
 import { createLogger } from '../../src/util/log.js';
+import { FILLER, TestServer } from './http.js';
 
 let cached: LoadedRuleset | undefined;
 
@@ -38,4 +40,35 @@ export async function addProvider(db: Db, domain: string, segments: string[], pa
     sourceIds.push(s.rows[0]!.id);
   }
   return { providerId, sourceIds };
+}
+
+const DAY = 86_400_000;
+
+/**
+ * Legt einen kleinen Marktstand an, wie ihn eine frisch eingerichtete Instanz nach den ersten Erhebungen hat:
+ * zwölf beobachtete Anbieter, drei Erhebungen über fünf Monate (die Verbreitung eines Merkmals steigt),
+ * Bewertungen, Empfehlungen und offener Datenbedarf. Die Zeitpunkte liegen relativ zum Ausführungszeitpunkt.
+ */
+export async function seedMarket(db: Db): Promise<void> {
+  const web = await new TestServer().start();
+  const now = Date.now();
+  try {
+    for (let i = 0; i < 12; i += 1) {
+      await addProvider(db, `anbieter${String(i).padStart(2, '0')}.example`, ['ki'], [{ url: `${web.url}/p${i}/leistungen`, role: 'offer' }], new Date(now - 300 * DAY));
+    }
+    const round = async (at: Date, withAgents: number): Promise<void> => {
+      const radar = await testRadar(db, { now: () => at });
+      for (let i = 0; i < 12; i += 1) {
+        web.page(`/p${i}/leistungen`, `<p>Softwareentwicklung und Chatbots.${i < withAgents ? ' Wir entwickeln KI-Agenten.' : ''} Stand ${at.toISOString().slice(0, 7)}.</p>${FILLER}`);
+      }
+      const sources = await db.query<{ id: string }>(`select id from source where kind = 'web_page' order by locator`);
+      for (const s of sources.rows) await collectSource(radar, s.id);
+    };
+    await round(new Date(now - 150 * DAY), 2);
+    await round(new Date(now - 80 * DAY), 2);
+    await round(new Date(now - 5 * DAY), 7);
+    await evaluateAll(await testRadar(db), { asOf: new Date(now), trigger: 'manuell' });
+  } finally {
+    await web.stop();
+  }
 }

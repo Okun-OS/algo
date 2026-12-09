@@ -3,7 +3,7 @@ import { type CliContext, readInput } from '../cli.js';
 import { ENV_LABEL, STATUS_LABEL, cancelOrder, createOrder, getEvents, getOrder, getSteps, listOrders, releaseOrder, retryOrder } from '../lead/orders.js';
 import { type Env } from '../lead/policy.js';
 import { getProduct, listProducts, parseProduct, registerProduct } from '../lead/products.js';
-import { GLOBAL_SECRETS } from '../lead/runtime.js';
+import { GLOBAL_SECRETS, createLead } from '../lead/runtime.js';
 import { Vault } from '../lead/vault.js';
 import { runRadarSelfTest } from '../radar/selftest.js';
 import { type ServiceOptions, runUntilSignal, startService } from '../service.js';
@@ -172,6 +172,19 @@ export const commands: Record<string, Command> = {
     if (!order || !reason) throw new Error('Aufruf: okun auftrag abbrechen <nr> --grund "…"');
     await cancelOrder(db, order.id, actor(), reason);
     out(`Auftrag ${order.no} abgebrochen.`);
+  },
+
+  'auftrag zuruecknehmen': async ({ cfg, db, log, args, flags, out }) => {
+    const order = args[0] ? await getOrder(db, args[0]) : null;
+    const reason = str(flags.grund);
+    if (!order || !reason) throw new Error('Aufruf: okun auftrag zuruecknehmen <nr> --grund "…"');
+    const lead = await createLead(cfg, db, log);
+    const plan = await lead.agent.rollbackRelease(order.id, actor(), reason);
+    out(`Projekt:  ${plan.project}`);
+    out(`Änderung: ${plan.change}`);
+    out(`Rückweg:  ${plan.rollback}`);
+    out('Rücknahme ausgelöst. Status, HTTPS und Funktionstest prüft die Hintergrundaufgabe des Leitagenten;');
+    out(`das Ergebnis steht im Protokoll: okun auftrag zeigen ${order.no}`);
   },
 
   'radar selbsttest': async ({ cfg, log, flags, out }) => {

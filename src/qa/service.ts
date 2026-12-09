@@ -359,6 +359,16 @@ interface Occurrence {
   hits: { result: CaseResult; id: string; failures: Failure[] }[];
 }
 
+/**
+ * Erwartetes Ergebnis für den Fehlerbericht. Fehler der allgemeinen Seitenprüfungen haben ihre eigene Erwartung;
+ * bei allen anderen gilt das im Katalog beschriebene Ergebnis des Prüffalls, ergänzt um die Erwartung des betroffenen Schritts.
+ */
+function expected(f: Failure, ofCase: string | undefined): string[] {
+  if (PAGE_KINDS.has(f.kind)) return [f.expected ?? 'Die Seite besteht die allgemeinen Seitenprüfungen.'];
+  if (!ofCase) return [f.expected ?? 'Der Prüffall läuft ohne Fehler durch.'];
+  return f.expected && f.expected !== ofCase ? [ofCase, `Im betroffenen Schritt: ${f.expected}`] : [ofCase];
+}
+
 function report(run: RunRow, catalog: Catalog, o: Occurrence, publicBase: string | null): string {
   const first = o.hits[0]!.result;
   const c = catalog.cases.find((x) => x.id === o.caseId);
@@ -390,7 +400,7 @@ function report(run: RunRow, catalog: Catalog, o: Occurrence, publicBase: string
     ...first.steps.slice(0, Math.max(until, 1)).map((s, i) => `${i + 1}. ${s}`),
     '',
     '### Erwartetes Ergebnis',
-    o.failure.expected ?? c?.erwartet ?? 'Der Prüffall läuft ohne Fehler durch.',
+    ...expected(o.failure, c?.erwartet),
     '',
     '### Tatsächliches Ergebnis',
     ...failures.slice(0, 8).map((f) => `- ${f.message}`),

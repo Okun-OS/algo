@@ -20,6 +20,10 @@ faelle:
     titel: Formular „Auftrag anlegen“ zeigt Zielprojekt, Umgebung, Art, Ziel und Abnahmekriterien
     funktionen: [auftraege.anlegen]
     konto: bearbeitung
+    voraussetzung:
+      oeffne: /produkte
+      sichtbar: { auswahl: 'main table a[href^="/produkte/"]' }
+      sonst: Es ist noch kein Produkt registriert (ohne Zielprojekt zeigt die Seite statt des Formulars einen Hinweis).
     schritte:
       - oeffne: /auftraege
       - klick: { link: Auftrag anlegen }
@@ -42,9 +46,19 @@ faelle:
       - klick: { link: Zur Übersicht }
       - erwarte_url: /
 
+  - id: ruecknahme-lesekonto-gesperrt
+    titel: Ein Lesekonto kann kein Release zurücknehmen
+    funktionen: [auftraege.ruecknahme]
+    konto: lesen
+    ansichten: [desktop]
+    schritte:
+      - oeffne: /auftraege/1/ruecknahme
+      - erwarte_status: 403
+      - erwarte_text: Für diese Funktion fehlt deinem Konto die Berechtigung
+
   - id: auftrag-entwurf
     titel: Entwurf anlegen, bearbeiten und verwerfen
-    funktionen: [auftraege.anlegen, auftraege.bearbeiten, auftraege.detail, auftraege.abbrechen]
+    funktionen: [auftraege.anlegen, auftraege.bearbeiten, auftraege.detail, auftraege.abbrechen, auftraege.ruecknahme]
     konto: bearbeitung
     schreibend: true
     umgebungen: [acceptance, local]
@@ -66,6 +80,13 @@ faelle:
       - klick: { knopf: Entwurf verwerfen }
       - erwarte_text: Auftrag abgebrochen.
       - erwarte_sichtbar: { auswahl: '#auftrag-stand .marke:has-text("Abgebrochen")' }
+      # Ohne Release in die Produktion gibt es nichts zurückzunehmen: Die Seite nennt den Grund und ändert nichts.
+      - merke: { name: nr, aus_url: '/auftraege/(\d+)$' }
+      - oeffne: /auftraege/$nr/ruecknahme
+      - erwarte_text: hat kein Release in die Produktion ausgeliefert
+      - erwarte_nicht_sichtbar: { knopf: Release zurücknehmen }
+      - klick: { link: Zurück zum Auftrag }
+      - erwarte_url: '~^/auftraege/\d+$'
 
   - id: auftrag-pflichtangaben
     titel: Ein Entwicklungsauftrag ohne Abnahmekriterien wird mit einer Meldung abgewiesen

@@ -22,6 +22,7 @@ import {
 import { ACTION_LABEL, type ActionClass, decide } from '../../lead/policy.js';
 import { getProduct, listProducts } from '../../lead/products.js';
 import { type User, audit } from '../../users.js';
+import { globalRedactor } from '../../util/redact.js';
 import { type Safe, badge, csrfField, definitionList, fmtDateTime, html, raw, section, table } from '../html.js';
 import { HANDOVER_REASON_LABEL, ORDER_KIND_LABEL, ORDER_STATUS_TONE, ORIGIN_LABEL, STEP_STATUS_LABEL, STEP_STATUS_TONE } from '../labels.js';
 import { type Web } from '../server.js';
@@ -274,6 +275,7 @@ export function registerOrderRoutes(web: Web): void {
         ]),
       )}
       ${mayAct && active ? html`<form method="post" action="/auftraege/${order.no}/abbrechen" class="zeile">${csrfField(csrf)}<label for="grund" class="unsichtbar">Grund</label><input id="grund" name="grund" placeholder="Grund des Abbruchs" maxlength="300" required><button type="submit" class="knopf knopf-gefahr" data-bestaetigen="Auftrag wirklich abbrechen? Bereits eingerichtete Ressourcen bleiben bestehen.">Auftrag abbrechen</button></form>` : ''}
+      ${mayAct && order.status === 'done' && steps.some((s) => s.kind === 'bereitstellung' && s.params.env === 'production' && s.status === 'done') ? html`<p id="ruecknahme"><a href="/auftraege/${order.no}/ruecknahme">Release zurücknehmen …</a> <span class="klein">(setzt die Produktion auf den Stand vor diesem Auftrag zurück)</span></p>` : ''}
       ${section(
         'Protokoll',
         table(
@@ -326,6 +328,39 @@ export function registerOrderRoutes(web: Web): void {
   change('fortsetzen', 'auftraege.wiederaufnehmen', async (order, _req, user) => {
     await retryOrder(db, order.id, user.email);
     return 'Auftrag wieder aufgenommen.';
+  });
+
+  // Rücknahme eines Releases: immer durch eine Person, mit Projekt, konkreter Änderung und Rückweg.
+  app.get('/auftraege/:no/ruecknahme', { config: { funktion: 'auftraege.ruecknahme', rolle: 'operator' } }, async (req, reply) => {
+    const order = await load(req, reply);
+    if (!order) return reply;
+    let body: Safe;
+    try {
+      assertMayChange(web.user(req), order);
+      const plan = await web.lead.agent.planReleaseRollback(order.id);
+      body = html`
+        <p class="erlaeuterung">Die Rücknahme setzt die Produktion auf den Stand vor diesem Auftrag zurück. Der Code im Repository bleibt unverändert: Damit die Änderung nicht mit dem nächsten Release erneut live geht, braucht es danach einen Auftrag, der sie korrigiert oder entfernt.</p>
+        ${definitionList([
+          ['Projekt', plan.project],
+          ['Änderung', plan.change],
+          ['Rückweg', plan.rollback],
+          ['Prüfung danach', 'Deployment-Status, HTTPS und Funktionstest; das Ergebnis steht im Protokoll des Auftrags.'],
+        ])}
+        <form method="post" action="/auftraege/${order.no}/ruecknahme" class="formular">${csrfField(req.session!.csrf)}
+          <input type="hidden" name="hash" value="${plan.hash}">
+          <label for="grund">Grund der Rücknahme</label><input id="grund" name="grund" required minlength="5" maxlength="300">
+          <button type="submit" class="knopf knopf-haupt" data-bestaetigen="Release zurücknehmen? Die Produktion wird auf den früheren Stand zurückgesetzt.">Release zurücknehmen</button>
+        </form>`;
+    } catch (err) {
+      body = html`<div class="hinweis hinweis-neutral" role="status">${globalRedactor.redact(err instanceof Error ? err.message : 'Die Rücknahme lässt sich nicht vorbereiten.')}</div>`;
+    }
+    return web.page(req, reply, `Auftrag ${order.no} · Release zurücknehmen`, html`${body}<p><a href="/auftraege/${order.no}">Zurück zum Auftrag</a></p>`);
+  });
+
+  change('ruecknahme', 'auftraege.ruecknahme', async (order, req, user) => {
+    const body = req.body as { grund?: string; hash?: string };
+    const plan = await web.lead.agent.rollbackRelease(order.id, user.email, String(body.grund ?? '').slice(0, 300), String(body.hash ?? ''));
+    return `Rücknahme ausgelöst: Die Produktion wird auf das Deployment ${plan.target.id} zurückgesetzt. Status, HTTPS und Funktionstest werden geprüft; das Ergebnis steht im Protokoll.`;
   });
 
   app.post('/freigaben/:id', { config: { funktion: 'freigaben.entscheiden', rolle: 'operator' } }, async (req, reply) => {

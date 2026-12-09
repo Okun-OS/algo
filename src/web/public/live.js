@@ -26,9 +26,8 @@
     if (reloadPlanned) return;
     reloadPlanned = true;
     const key = `okun-live:${root.dataset.live}`;
-    let recent = [];
     try {
-      recent = JSON.parse(window.sessionStorage.getItem(key) || '[]').filter((t) => Date.now() - t < 60000);
+      const recent = JSON.parse(window.sessionStorage.getItem(key) || '[]').filter((t) => Date.now() - t < 60000);
       if (recent.length >= 3) return;
       window.sessionStorage.setItem(key, JSON.stringify([...recent, Date.now()]));
     } catch {

@@ -97,7 +97,8 @@ export function registerProductRoutes(web: Web): void {
     const find = (env: string, name: string) => secrets.find((s) => s.env === env && s.name === name);
     const envs = ENVS.filter((e) => product.envs[e]);
     const orders = await many<Order>(db, `select * from orders where product_id = $1 and ($2 or not is_test) order by no desc limit 10`, [product.id, user.is_test_account]);
-    const vaultVariables = product.spec.variablen.filter((v) => v.quelle === 'ablage');
+    // Derselbe Name kann je Umgebung eigens beschrieben sein; in der Auswahl erscheint er einmal.
+    const vaultVariables = [...new Map(product.spec.variablen.filter((v) => v.quelle === 'ablage').map((v) => [v.name, v])).values()];
     const rows = envs.flatMap((env) => product.spec.variablen.filter((v) => !v.umgebungen || v.umgebungen.includes(env)).map((v) => ({ env, v, info: find(env, v.name) })));
 
     const simulationBox = !isSimulated(product)

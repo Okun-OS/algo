@@ -520,6 +520,86 @@ describe('Freigaben für die Produktion', () => {
   });
 });
 
+describe('Rücknahme eines Releases', () => {
+  const h = new TestLead();
+  let first: string;
+  let second: string;
+  const released = async (title: string) => {
+    const order = await started(h, { targetEnv: 'production', title });
+    expect((await h.drive(order.id, 300)).status).toBe('waiting_approval');
+    await decideApproval(h.t.db, (await h.approval(order.id))!.id, true, 'Prüfperson');
+    expect((await h.drive(order.id, 300)).status).toBe('done');
+    return { id: order.id, version: h.appProd.version };
+  };
+  const checks = async () => {
+    await h.t.db.query(`update job set run_at = now() where kind = 'lead.rollback_check' and status = 'queued'`);
+    await h.worker.drain();
+  };
+  let versions: { first: string; second: string };
+  beforeAll(async () => {
+    await h.start();
+    await h.register({ production: true });
+    const a = await released('Erstes Release');
+    const b = await released('Zweites Release');
+    first = a.id;
+    second = b.id;
+    versions = { first: a.version, second: b.version };
+  }, 120_000);
+  afterAll(() => h.stop());
+
+  it('nennt Projekt, konkrete Änderung und Rückweg, bevor etwas geändert wird', async () => {
+    expect(versions.second).not.toBe(versions.first);
+    const plan = await h.agent.planReleaseRollback(second);
+    expect(plan.project).toBe('Testprodukt (Produktion)');
+    expect(plan.change).toContain(`(Stand ${versions.second.slice(0, 7)}, Auftrag ${(await h.order(second)).no}) auf das frühere Deployment ${plan.target.id} (Stand ${versions.first.slice(0, 7)}) zurücksetzen`);
+    expect(plan.rollback).toBe(`Deployment ${plan.live.id} (Stand ${versions.second.slice(0, 7)}) beim Hosting-Anbieter erneut ausliefern`);
+    expect(h.appProd.version).toBe(versions.second);
+  });
+
+  it('nimmt nur das zuletzt ausgelieferte Release zurück und verlangt Grund und angezeigten Stand', async () => {
+    // Das erste Release ist nicht mehr live; vor ihm gab es keinen Stand.
+    await expect(h.agent.planReleaseRollback(first)).rejects.toThrow(/bestand in der Produktion von Testprodukt kein Deployment/);
+    const plan = await h.agent.planReleaseRollback(second);
+    await expect(h.agent.rollbackRelease(second, 'Prüfperson', ' ', plan.hash)).rejects.toThrow('Für die Rücknahme eines Releases wird ein Grund gebraucht.');
+    await expect(h.agent.rollbackRelease(second, 'Prüfperson', 'Fehler in der Berechnung', 'anderer-stand')).rejects.toThrow('Der Stand der Produktion hat sich seit der Anzeige geändert.');
+    // Ein Auftrag ohne Release in die Produktion hat nichts zurückzunehmen.
+    const acceptanceOnly = await started(h, { title: 'Nur Abnahme' });
+    expect((await h.drive(acceptanceOnly.id, 300)).status).toBe('done');
+    await expect(h.agent.planReleaseRollback(acceptanceOnly.id)).rejects.toThrow(/hat kein Release in die Produktion ausgeliefert/);
+    expect(h.appProd.version).toBe(versions.second);
+  });
+
+  it('setzt die Produktion auf den Stand vor dem Auftrag zurück und prüft Status, HTTPS und Funktionstest', async () => {
+    const plan = await h.agent.planReleaseRollback(second);
+    await h.agent.rollbackRelease(second, 'Prüfperson', 'Fehler in der Berechnung', plan.hash);
+    expect(h.appProd.version).toBe(versions.first);
+    await checks();
+    const events = await getEvents(h.t.db, second);
+    const taken = events.find((e) => e.kind === 'release_zurueckgenommen')!;
+    expect(taken.actor).toBe('Prüfperson');
+    expect(taken.message).toContain('Grund: Fehler in der Berechnung');
+    const checked = events.find((e) => e.kind === 'ruecknahme_geprueft')!;
+    expect(checked.message).toContain(`Rücknahme geprüft: Stand ${versions.first.slice(0, 7)} ist live`);
+    expect(checked.data).toMatchObject({ bestanden: true });
+    expect((checked.data as { pruefungen: { name: string; ok: boolean }[] }).pruefungen.map((c) => c.name)).toEqual(expect.arrayContaining(['Deployment-Status', 'HTTPS', 'Ausgelieferte Version']));
+    // Der Auftrag bleibt abgeschlossen; ein zweiter Versuch ändert nichts mehr.
+    expect((await h.order(second)).status).toBe('done');
+    await expect(h.agent.rollbackRelease(second, 'Prüfperson', 'Fehler in der Berechnung')).rejects.toThrow(/läuft bereits auf dem Deployment .* dem Stand vor Auftrag/);
+  });
+
+  it('benennt, wenn der frühere Stand nach der Rücknahme nicht fehlerfrei läuft', async () => {
+    const third = await released('Drittes Release');
+    h.appProd.broken.add(versions.first);
+    await h.agent.rollbackRelease(third.id, 'Prüfperson', 'Probe mit fehlerhaftem Altstand');
+    for (let i = 0; i < 25; i += 1) await checks();
+    const checked = (await getEvents(h.t.db, third.id)).find((e) => e.kind === 'ruecknahme_geprueft')!;
+    expect(checked.message).toContain('Rücknahme nicht bestätigt:');
+    expect(checked.message).toContain('Bitte den Stand beim Hosting-Anbieter prüfen.');
+    expect(checked.data).toMatchObject({ bestanden: false });
+    h.appProd.broken.delete(versions.first);
+  });
+});
+
 describe('Eigene Domain: DNS-Einträge abgleichen und beim Nutzer anfordern', () => {
   const h = new TestLead();
   let orderId: string;

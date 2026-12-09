@@ -66,6 +66,12 @@ const caseSchema = z
     rauchtest: z.boolean().optional(),
     /** Erwartetes Ergebnis in Worten – erscheint im Fehlerbericht an Claude Code. */
     erwartet: z.string().optional(),
+    /**
+     * Voraussetzung im geprüften System (z. B. „mindestens eine Bewertung liegt vor“): Die Prüfinstanz öffnet die
+     * Seite und erwartet das genannte Element. Fehlt es, gilt der Fall mit der Begründung unter „sonst“ als nicht
+     * geprüft – nicht als Fehler der Software. So löst ein System ohne Daten keinen Fehlerauftrag aus.
+     */
+    voraussetzung: z.object({ oeffne: z.string().startsWith('/'), sichtbar: target, sonst: z.string().min(10) }).strict().optional(),
     schritte: z.array(step).min(1),
     /**
      * Läuft nach den Schritten in jedem Fall, auch nach einem Fehler: nimmt Testdaten zurück, die der Fall
@@ -160,6 +166,7 @@ export function buildCatalog(target: string, dir: string, settings: QaSettings, 
     if (c.art === 'schnittstelle' && api.length !== kinds.length) problems.push(`Prüffall ${c.id}: Schnittstellenfälle bestehen nur aus „anfrage“ und „erwarte“.`);
     if (c.art === 'browser' && api.length > 0) problems.push(`Prüffall ${c.id}: „anfrage“ und „erwarte“ gehören in Fälle der Art „schnittstelle“.`);
     if (c.schreibend && !c.konto) problems.push(`Prüffall ${c.id}: Schreibende Fälle brauchen ein Testkonto („konto“).`);
+    if (c.voraussetzung && c.art !== 'browser') problems.push(`Prüffall ${c.id}: „voraussetzung“ gibt es nur für Fälle im Browser.`);
     const tidy = c.aufraeumen.map(stepKey);
     if (tidy.length && c.art !== 'browser') problems.push(`Prüffall ${c.id}: „aufraeumen“ gibt es nur für Fälle im Browser.`);
     if (tidy.some((k) => ['aufnahme', 'anfrage', 'erwarte', 'anmelden'].includes(k))) problems.push(`Prüffall ${c.id}: „aufraeumen“ nimmt Testdaten zurück – ohne Aufnahmen, Anfragen und Kontowechsel.`);

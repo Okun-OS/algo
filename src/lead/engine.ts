@@ -1,5 +1,5 @@
 import { maybeOne } from '../db.js';
-import { type Worker } from '../jobs.js';
+import { type Worker, enqueue } from '../jobs.js';
 import { digest } from '../util/canonical.js';
 import { errorMessage } from '../util/log.js';
 import { globalRedactor } from '../util/redact.js';
@@ -8,14 +8,35 @@ import { PaymentBoundaryError, describeOffer } from './guard.js';
 import { type Approval, ENV_LABEL, type Handover, type Order, type Step, addEvent, cancelOrder, enqueueAdvance, getOrder, getSteps } from './orders.js';
 import { ACTION_LABEL, type Env, decide, neverByAgent } from './policy.js';
 import { type Product, actionAllowed, getProduct, isSimulated } from './products.js';
-import { ProviderError } from './providers/types.js';
+import { type HostingRef, ProviderError } from './providers/types.js';
 import { handlers } from './steps.js';
+import { type CheckResult, checkHttps, checkVersion, runFunctionalTest } from './verify.js';
 import { type ApprovalRequest, type HandoverRequest, type LeadDeps, type SimulatedDeps, type StepContext, type StepOutcome, blocked, wait } from './types.js';
 
 const ACTOR = 'leitagent';
 
 /** Benanntes Hindernis, das einen Schritt anhält, bis es behoben ist. */
 export class Obstacle extends Error {}
+
+const short = (sha: string | null) => (sha ? sha.slice(0, 7) : 'unbekannt');
+
+/** Rücknahme eines Releases: was sich ändert, für welches Projekt, und wie sich die Rücknahme selbst zurücknehmen lässt. */
+export interface ReleaseRollbackPlan {
+  order: Order;
+  product: Product;
+  step: Step;
+  /** Deployment dieses Auftrags; es ist derzeit live. */
+  live: { id: string; commit: string | null };
+  /** Deployment, das vor dem Auftrag live war. */
+  target: { id: string; commit: string | null };
+  project: string;
+  change: string;
+  rollback: string;
+  /** Die Bestätigung gilt genau für diesen angezeigten Stand. */
+  hash: string;
+}
+
+const ROLLBACK_CHECK_ATTEMPTS = 20;
 
 /**
  * Ablaufsteuerung des Leitagenten. Der Stand jedes Auftrags liegt vollständig in der Datenbank
@@ -40,6 +61,116 @@ export class LeadAgent {
     worker.register('lead.advance', async (payload) => {
       await this.advance(String(payload.orderId));
     });
+    worker.register('lead.rollback_check', async (payload) => {
+      await this.checkReleaseRollback(String(payload.orderId), payload.target as ReleaseRollbackPlan['target'], Number(payload.attempt ?? 0));
+    });
+  }
+
+  private refFor(product: Product, env: Env): HostingRef {
+    const e = product.envs[env];
+    if (!product.hosting_project_ref || !e?.hosting_env_ref || !e.service_ref) throw new Obstacle(`Für ${product.name} (${ENV_LABEL[env]}) fehlen die Verweise auf Projekt, Umgebung oder Dienst beim Hosting-Anbieter.`);
+    return { projectId: product.hosting_project_ref, environmentId: e.hosting_env_ref, serviceId: e.service_ref };
+  }
+
+  /**
+   * Rücknahme eines Releases – Abgleich und Plan. Zurückgenommen wird nur das zuletzt ausgelieferte Release:
+   * Ist in der Produktion inzwischen ein anderer Stand live als der dieses Auftrags, oder läuft gerade ein
+   * Deployment, wird nichts geändert und der Grund benannt.
+   */
+  async planReleaseRollback(orderId: string): Promise<ReleaseRollbackPlan> {
+    const { db } = this.deps;
+    const order = await getOrder(db, orderId);
+    if (!order) throw new Obstacle('Auftrag nicht gefunden.');
+    const step = (await getSteps(db, order.id)).find((s) => s.kind === 'bereitstellung' && s.params.env === 'production' && s.status === 'done');
+    if (!step) throw new Obstacle(`Auftrag ${order.no} hat kein Release in die Produktion ausgeliefert.`);
+    const result = (step.result ?? {}) as { deployment?: string; rueckweg?: string | null };
+    const product = (await getProduct(db, order.product_id))!;
+    if (!result.deployment) throw new Obstacle(`Zu Auftrag ${order.no} ist kein Deployment in der Produktion gespeichert.`);
+    if (!result.rueckweg) {
+      throw new Obstacle(`Vor Auftrag ${order.no} bestand in der Produktion von ${product.name} kein Deployment; es gibt keinen früheren Stand, auf den sich zurücksetzen lässt. Rückweg ist das Anhalten des Dienstes beim Hosting-Anbieter.`);
+    }
+    const deps = await this.depsFor(product);
+    const provider = await deps.hosting(product);
+    const deployments = await provider.listDeployments(this.refFor(product, 'production'));
+    const building = deployments.find((d) => d.state === 'in_progress');
+    if (building) throw new Obstacle(`Für die Produktion von ${product.name} läuft gerade das Deployment ${building.id} (${building.rawStatus}). Bitte dessen Abschluss abwarten.`);
+    const live = deployments.find((d) => d.state === 'success');
+    if (live?.id === result.rueckweg) throw new Obstacle(`Die Produktion von ${product.name} läuft bereits auf dem Deployment ${live.id} – dem Stand vor Auftrag ${order.no}.`);
+    if (!live || live.id !== result.deployment) {
+      const now = live ? `inzwischen das Deployment ${live.id} (Stand ${short(live.commit)})` : 'derzeit kein erfolgreiches Deployment';
+      throw new Obstacle(`In der Produktion von ${product.name} ist ${now} live, nicht mehr das Deployment ${result.deployment} aus Auftrag ${order.no}. Zurückgenommen wird nur das zuletzt ausgelieferte Release; es wurde nichts geändert.`);
+    }
+    const target = deployments.find((d) => d.id === result.rueckweg);
+    if (!target?.canRollback) {
+      throw new Obstacle(`Der Hosting-Anbieter bietet für das frühere Deployment ${result.rueckweg} kein Zurücksetzen mehr an. Der frühere Stand lässt sich nur über einen neuen Auftrag ausliefern.`);
+    }
+    const plan = {
+      project: `${product.name} (${ENV_LABEL.production})`,
+      change: `Produktion von ${product.name} vom Deployment ${live.id} (Stand ${short(live.commit)}, Auftrag ${order.no}) auf das frühere Deployment ${target.id} (Stand ${short(target.commit)}) zurücksetzen`,
+      rollback: `Deployment ${live.id} (Stand ${short(live.commit)}) beim Hosting-Anbieter erneut ausliefern`,
+    };
+    return {
+      order,
+      product,
+      step,
+      live: { id: live.id, commit: live.commit ?? null },
+      target: { id: target.id, commit: target.commit ?? null },
+      ...plan,
+      hash: digest({ auftrag: order.id, aktion: 'release_zuruecknehmen', von: live.id, auf: target.id }),
+    };
+  }
+
+  /**
+   * Nimmt das Release eines Auftrags auf Anweisung einer Person zurück. Der Agent entscheidet das nie selbst;
+   * die Bestätigung gilt für genau den angezeigten Stand (shownHash). Danach prüft eine Hintergrundaufgabe
+   * Deployment-Status, HTTPS und Funktionstest und hält das Ergebnis im Protokoll des Auftrags fest.
+   */
+  async rollbackRelease(orderId: string, by: string, reason: string, shownHash?: string): Promise<ReleaseRollbackPlan> {
+    const grund = reason.trim();
+    if (grund.length < 5) throw new Obstacle('Für die Rücknahme eines Releases wird ein Grund gebraucht.');
+    const plan = await this.planReleaseRollback(orderId);
+    if (shownHash !== undefined && shownHash !== plan.hash) throw new Obstacle('Der Stand der Produktion hat sich seit der Anzeige geändert. Bitte die Angaben erneut prüfen.');
+    const deps = await this.depsFor(plan.product);
+    await (await deps.hosting(plan.product)).rollback(plan.target.id);
+    const { db } = this.deps;
+    await addEvent(db, plan.order.id, plan.step.id, by, 'release_zurueckgenommen', globalRedactor.redact(`Release zurückgenommen: ${plan.change}. Grund: ${grund}`).slice(0, 2000), { von: plan.live, auf: plan.target });
+    await enqueue(db, 'lead.rollback_check', { orderId: plan.order.id, target: plan.target, attempt: 0 });
+    return plan;
+  }
+
+  /** Prüft nach einer Rücknahme, ob der frühere Stand live ist und der Funktionstest besteht; wiederholt, solange der Anbieter noch umstellt. */
+  private async checkReleaseRollback(orderId: string, target: ReleaseRollbackPlan['target'], attempt: number): Promise<void> {
+    const { db } = this.deps;
+    const order = await getOrder(db, orderId);
+    if (!order) return;
+    const product = (await getProduct(db, order.product_id))!;
+    const deps = await this.depsFor(product);
+    const provider = await deps.hosting(product);
+    const deployments = await provider.listDeployments(this.refFor(product, 'production'));
+    const live = deployments.find((d) => d.state === 'success');
+    // Je nach Anbieter wird das frühere Deployment wieder aktiv oder dessen Stand als neues Deployment ausgeliefert.
+    const settled = !deployments.some((d) => d.state === 'in_progress') && !!live && (live.id === target.id || (!!target.commit && live.commit === target.commit));
+    const checks: CheckResult[] = [
+      { name: 'Deployment-Status', ok: settled, erwartet: `Stand ${short(target.commit)} (Deployment ${target.id}) ist live`, tatsaechlich: live ? `Deployment ${live.id} (Stand ${short(live.commit ?? null)}, ${live.rawStatus})` : 'kein erfolgreiches Deployment', dauer_ms: 0 },
+    ];
+    const base = product.envs.production?.base_url;
+    if (settled && base) {
+      checks.push(await checkHttps(deps.fetchImpl, base));
+      if (product.spec.versionspfad && target.commit) checks.push(await checkVersion(deps.fetchImpl, base, product.spec.versionspfad, target.commit));
+      if (product.spec.funktionstest) {
+        checks.push(...(await runFunctionalTest(deps.fetchImpl, base, product.spec.funktionstest.schritte, (name) => deps.vault.get({ productId: product.id, env: 'production', name }))));
+      }
+    }
+    const failed = checks.filter((c) => !c.ok);
+    if (failed.length > 0 && attempt + 1 < ROLLBACK_CHECK_ATTEMPTS) {
+      await enqueue(db, 'lead.rollback_check', { orderId, target, attempt: attempt + 1 }, { runAt: new Date(Date.now() + Math.max(deps.limits.pollSeconds, 0) * 3000) });
+      return;
+    }
+    const message =
+      failed.length === 0
+        ? `Rücknahme geprüft: Stand ${short(target.commit)} ist live; ${checks.length} Prüfungen bestanden${base ? ` (${base})` : ''}.`
+        : `Rücknahme nicht bestätigt: ${failed.map((f) => `${f.name} – erwartet ${f.erwartet}, tatsächlich ${f.tatsaechlich}`).join('; ')}. Bitte den Stand beim Hosting-Anbieter prüfen.`;
+    await addEvent(db, order.id, null, ACTOR, 'ruecknahme_geprueft', globalRedactor.redact(message).slice(0, 2000), { pruefungen: checks, bestanden: failed.length === 0 });
   }
 
   async advance(orderId: string): Promise<void> {
@@ -157,11 +288,7 @@ export class LeadAgent {
       event: (kind, message, data) => addEvent(db, order.id, step.id, ACTOR, kind, message, data),
       hosting: () => deps.hosting(product),
       git: () => deps.git(product),
-      ref: () => {
-        const e = product.envs[env];
-        if (!product.hosting_project_ref || !e?.hosting_env_ref || !e.service_ref) throw new Obstacle(`Für ${product.name} (${ENV_LABEL[env]}) fehlen die Verweise auf Projekt, Umgebung oder Dienst beim Hosting-Anbieter.`);
-        return { projectId: product.hosting_project_ref, environmentId: e.hosting_env_ref, serviceId: e.service_ref };
-      },
+      ref: () => this.refFor(product, env),
       gate: (request) => this.gate(product, env, step, state, approved, request),
     };
     try {

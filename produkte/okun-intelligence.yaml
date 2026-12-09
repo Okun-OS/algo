@@ -1,0 +1,46 @@
+# VORSCHLAG – OKUN Intelligence als Produkt im eigenen Register.
+#
+# Wozu: Mit dieser Beschreibung kann der Leitagent OKUN Intelligence selbst ausliefern (erst Abnahme, nach
+# Freigabe Produktion), und die Prüfinstanz kennt die Adressen beider Umgebungen. Fehler, die sie in
+# OKUN Intelligence bestätigt, gehen damit als Auftrag an Claude Code (Prüfkatalog: qa/okun-intelligence/).
+#
+# Registrieren: Oberfläche › Produkte › Produktbeschreibung einfügen, oder
+#   okun produkt anlegen produkte/okun-intelligence.yaml
+# Vorher die mit OFFEN markierten Angaben klären (docs/OFFENE_PUNKTE.md).
+schluessel: okun-intelligence
+name: OKUN Intelligence
+repository: Okun-OS/algo
+verantwortlich: OFFEN – verantwortliche Person eintragen
+
+hosting:
+  anbieter: railway        # Vorschlag: Railway (in der Spezifikation als Test-Hosting genannt); für die Produktion OFFEN
+  dienstname: web
+
+umgebungen:
+  acceptance: {}           # Die Adresse vergibt der Anbieter beim ersten Einrichtungsauftrag.
+  production: {}           # OFFEN: eigene Domain – dann hier „domain: …“ ergänzen (DNS-Einträge fordert der Leitagent an).
+
+variablen:
+  # Stellt die Plattform bereit, sobald die Datenbank am Dienst angebunden ist (je Umgebung eine eigene Datenbank).
+  - { name: DATABASE_URL, quelle: hosting }
+  - { name: NODE_ENV, quelle: wert, wert: production }
+  - { name: OKUN_ENV, quelle: wert, wert: acceptance, umgebungen: [acceptance] }
+  - { name: OKUN_ENV, quelle: wert, wert: production, umgebungen: [production] }
+  # Die Abnahmeumgebung arbeitet mit nachgebildeten Anbietern (keine echten Zugänge, Buchungen oder Kosten);
+  # in der Produktion ist die Simulation nicht zulässig.
+  - { name: OKUN_SIMULATION, quelle: wert, wert: '1', umgebungen: [acceptance] }
+  # Hauptschlüssel der geschützten Ablage der jeweiligen Instanz (32 Byte, base64) – je Umgebung ein eigener.
+  - { name: OKUN_VAULT_KEY, quelle: ablage }
+  # Übergabe an Claude Code; in der Abnahmeumgebung nicht nötig (Simulation).
+  - { name: ANTHROPIC_API_KEY, quelle: ablage, umgebungen: [production] }
+
+integrationen: []
+
+# Fachliche Prüfung nach jedem Deployment (zusätzlich prüft die Prüfinstanz den Prüfkatalog).
+funktionstest:
+  schritte:
+    - { name: Anwendung und Datenbank erreichbar, pfad: /healthz, erwartet: { status: 200, json: { status: ok } } }
+    - { name: Anmeldeseite wird ausgeliefert, pfad: /anmelden, erwartet: { status: 200, enthaelt: Anmelden } }
+    - { name: Schnittstelle verlangt eine Anmeldung, pfad: /api/status, erwartet: { status: 401 } }
+
+versionspfad: /healthz

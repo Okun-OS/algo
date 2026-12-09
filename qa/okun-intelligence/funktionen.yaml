@@ -49,6 +49,7 @@ funktionen:
   - { schluessel: auftraege.freigeben, name: Auftrag freigeben, kritikalitaet: 1 }
   - { schluessel: auftraege.abbrechen, name: Auftrag abbrechen, kritikalitaet: 2 }
   - { schluessel: auftraege.wiederaufnehmen, name: Auftrag nach einem Hindernis wieder aufnehmen, kritikalitaet: 2 }
+  - { schluessel: auftraege.ruecknahme, name: Release eines Auftrags zurücknehmen, kritikalitaet: 1 }
   - { schluessel: auftraege.browser, name: Browser-Sitzung eines Auftrags ansehen, kritikalitaet: 2 }
   - { schluessel: freigaben.entscheiden, name: Freigabe erteilen oder ablehnen, kritikalitaet: 1 }
   - { schluessel: uebergabe.ansicht, name: Übergabe vor einer Zahlung oder persönlichen Aktion, kritikalitaet: 1 }

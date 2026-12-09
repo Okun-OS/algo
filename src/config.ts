@@ -67,5 +67,5 @@ export function radarUserAgent(cfg: Pick<Config, 'OKUN_CONTACT' | 'OKUN_VERSION'
 
 /** Kurzname des User-Agents, mit dem robots.txt-Gruppen abgeglichen werden. */
 export function userAgentToken(userAgent: string): string {
-  return userAgent.split(/[\/\s(]/, 1)[0] || 'OKUN-Intelligence-Radar';
+  return userAgent.split(/[/\s(]/, 1)[0] || 'OKUN-Intelligence-Radar';
 }

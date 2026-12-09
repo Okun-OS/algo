@@ -469,6 +469,15 @@ export class Runner {
           if (checkPath) this.sessions.set(c.konto!, await context.storageState());
         }
       }
+      if (c.voraussetzung) {
+        // Fehlt die Voraussetzung im geprüften System (z. B. noch keine Daten), ist der Fall nicht prüfbar – kein Fehler der Software.
+        await this.step(page, { oeffne: c.voraussetzung.oeffne }, v, memory, c, viewport, browserName, result, () => lastStatus);
+        const met = await (await locate(page, c.voraussetzung.sichtbar)).waitFor({ state: 'visible', timeout: Math.min(this.timeout, 3000) }).then(
+          () => true,
+          () => false,
+        );
+        if (!met) return await this.finish(context, { ...result, status: 'skipped', message: `Voraussetzung nicht erfüllt: ${c.voraussetzung.sonst}` });
+      }
       for (const [i, step] of c.schritte.entries()) {
         current = i + 1;
         result.steps.push(describeStep(step, shown));

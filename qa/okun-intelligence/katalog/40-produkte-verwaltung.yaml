@@ -6,6 +6,10 @@ faelle:
     titel: Produktliste führt zum Produkt mit Umgebungen, Variablen und Funktionstest
     funktionen: [produkte.liste, produkte.detail]
     konto: lesen
+    voraussetzung:
+      oeffne: /produkte
+      sichtbar: { auswahl: 'main table a[href^="/produkte/"]' }
+      sonst: Es ist noch kein Produkt registriert.
     schritte:
       - oeffne: /produkte
       - erwarte_sichtbar: { auswahl: 'h1:has-text("Produkte")' }

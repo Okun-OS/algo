@@ -54,6 +54,7 @@ Leitagent
   okun auftrag anlegen --produkt <schlüssel> --titel "…" --ziel "…" --kriterien "…" [--kontext "…"]
         [--umgebung acceptance|production] [--art development|setup]
   okun auftrag freigeben <nr> | liste | zeigen <nr> | fortsetzen <nr> | abbrechen <nr> --grund "…"
+  okun auftrag zuruecknehmen <nr> --grund "…"   Release dieses Auftrags zurücknehmen: Produktion auf den Stand davor
 
 Prüfinstanz
   okun qa lauf --ziel <produkt> [--umgebung acceptance|production|local] [--umfang rauchtest|vollstaendig]

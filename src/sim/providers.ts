@@ -483,6 +483,8 @@ export class FakeApp {
   version = 'nicht ausgeliefert';
   /** Stände, in denen der fachliche Endpunkt fehlerhaft ist. */
   broken = new Set<string>();
+  /** Stände, in denen der fachliche Endpunkt ohne Fehlermeldung ein falsches Ergebnis liefert. */
+  wrong = new Set<string>();
   requests = 0;
 
   async start(trusted = true): Promise<this> {
@@ -491,7 +493,8 @@ export class FakeApp {
       this.requests += 1;
       if (req.url === '/healthz') return json(res, 200, { status: 'ok', version: this.version });
       if (req.url === '/api/funktion') {
-        return this.broken.has(this.version) ? json(res, 500, { ok: false, fehler: 'Berechnung fehlgeschlagen' }) : json(res, 200, { ok: true, ergebnis: 42 });
+        if (this.broken.has(this.version)) return json(res, 500, { ok: false, fehler: 'Berechnung fehlgeschlagen' });
+        return json(res, 200, { ok: true, ergebnis: this.wrong.has(this.version) ? 41 : 42 });
       }
       return json(res, 200, { name: 'Testanwendung' });
     });

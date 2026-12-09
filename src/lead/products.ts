@@ -134,8 +134,12 @@ export function parseProduct(body: string): ProductSpec {
     throw new Error(`Ungültige Produktbeschreibung:\n${parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n')}`);
   }
   const names = parsed.data.variablen.map((v) => v.name);
-  const dup = names.find((n, i) => names.indexOf(n) !== i);
-  if (dup) throw new Error(`Variable ${dup} ist mehrfach beschrieben.`);
+  // Derselbe Name darf je Umgebung einen eigenen Wert haben (z. B. die Betriebsart), aber nur einen je Umgebung.
+  for (const env of ['acceptance', 'production'] as const) {
+    const inEnv = parsed.data.variablen.filter((v) => !v.umgebungen || v.umgebungen.includes(env)).map((v) => v.name);
+    const dup = inEnv.find((n, i) => inEnv.indexOf(n) !== i);
+    if (dup) throw new Error(`Variable ${dup} ist für die Umgebung ${env === 'production' ? 'Produktion' : 'Abnahme'} mehrfach beschrieben.`);
+  }
   for (const i of parsed.data.integrationen) {
     if (!names.includes(i.variable)) throw new Error(`Integration ${i.art} (${i.zweck}): Variable ${i.variable} fehlt unter „variablen“.`);
   }

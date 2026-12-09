@@ -31,6 +31,10 @@ faelle:
     funktionen: [markt.bewertung]
     konto: lesen
     erwartet: Die Bewertung nennt Entscheidung, Marktverbreitung, fehlende Daten und Regelversion; das Nachrechnen ergibt dasselbe Ergebnis.
+    voraussetzung:
+      oeffne: /markt
+      sichtbar: { auswahl: 'main table a[href^="/markt/bewertung/"]' }
+      sonst: Es liegt noch keine Bewertung vor (das Radar hat noch nicht erhoben und bewertet).
     schritte:
       - oeffne: /markt
       - klick: { auswahl: 'main table a[href^="/markt/bewertung/"]' }
