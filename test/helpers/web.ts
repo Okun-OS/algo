@@ -198,6 +198,21 @@ export class TestSite {
   }
 }
 
+/** Lässt einen Schritt scheitern, der nicht rechtzeitig fertig wird – die Meldung nennt den Schritt. */
+export async function deadline<T>(what: string, ms: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Zeitüberschreitung: ${what} (${ms / 1000} s)`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Klickt in der Live-Ansicht auf ein Element der entfernten Seite (Koordinaten aus dem entfernten Tab). */
 export async function clickRemote(site: TestSite, page: Page, sessionId: string, selector: string): Promise<void> {
   const remote = (await site.service.lead.browser.attach(sessionId))!;

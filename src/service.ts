@@ -39,6 +39,69 @@ export interface Service {
 
 const KEEP_DONE_JOBS_DAYS = 14;
 
+/** Fristen beim Beenden in Millisekunden. Kein Schritt hält einen Neustart länger auf. */
+const STOP_MS = { requests: 3000, connections: 2000, jobs: 8000, step: 5000 };
+
+/** Wartet auf den Vorgang, höchstens aber die genannte Zeit. Die Frist hinterlässt keinen laufenden Zeitgeber. */
+async function within(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      work,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Führt einen Schritt des Beendens mit Frist aus. Wird er nicht rechtzeitig fertig oder schlägt er fehl,
+ * steht das im Protokoll, und die folgenden Schritte laufen trotzdem.
+ */
+export async function bounded(log: Log, step: string, ms: number, work: () => unknown): Promise<void> {
+  const outcome = { state: 'offen' as 'offen' | 'fertig' | 'fehler', failure: undefined as unknown };
+  const run = Promise.resolve()
+    .then(work)
+    .then(
+      () => {
+        outcome.state = 'fertig';
+      },
+      (err: unknown) => {
+        outcome.state = 'fehler';
+        outcome.failure = err;
+      },
+    );
+  await within(run, ms);
+  if (outcome.state === 'offen') log.warn({ schritt: step, sekunden: ms / 1000 }, 'Beenden: Ein Schritt wurde nicht rechtzeitig fertig; es geht mit dem nächsten weiter.');
+  else if (outcome.state === 'fehler') log.warn({ schritt: step, err: errorMessage(outcome.failure) }, 'Beenden: Ein Schritt ist fehlgeschlagen; es geht mit dem nächsten weiter.');
+}
+
+/**
+ * Schließt die Oberfläche. Laufende Anfragen erhalten kurz Zeit. Was danach noch verbunden ist, wird getrennt:
+ * Der Server wartet sonst unbegrenzt auf Verbindungen, über die nie eine Anfrage kam (Browser öffnen solche
+ * auf Vorrat), und bis zu einer halben Minute auf Live-Ansichten, deren Browser den Abschluss nicht bestätigt.
+ */
+async function closeWeb(web: Web, log: Log): Promise<void> {
+  const outcome = { open: true };
+  const closing = web.app
+    .close()
+    .catch(() => undefined)
+    .then(() => {
+      outcome.open = false;
+    });
+  await within(closing, STOP_MS.requests);
+  if (!outcome.open) return;
+  const views = web.app.websocketServer.clients.size;
+  for (const client of web.app.websocketServer.clients) client.terminate();
+  web.app.server.closeAllConnections();
+  await within(closing, STOP_MS.connections);
+  if (outcome.open) log.warn({ schritt: 'Oberfläche', sekunden: (STOP_MS.requests + STOP_MS.connections) / 1000 }, 'Beenden: Ein Schritt wurde nicht rechtzeitig fertig; es geht mit dem nächsten weiter.');
+  else log.info({ liveAnsichten: views }, 'Beenden: Noch offene Verbindungen zur Oberfläche wurden getrennt.');
+}
+
 /**
  * Legt beim ersten Start das erste Verwaltungskonto an, wenn noch kein Konto besteht und die
  * Angaben in der Umgebung hinterlegt sind. Später ändern sich Konten nur noch über die Oberfläche.
@@ -101,14 +164,14 @@ export async function startService(cfg: Config, db: Db, log: Log, opts: ServiceO
     address,
     async stop() {
       if (timer) clearInterval(timer);
-      await extension?.stop();
-      await web?.app.close().catch(() => undefined);
+      await bounded(log, 'Erweiterungen', STOP_MS.step, () => extension?.stop());
+      if (web) await closeWeb(web, log);
       // Laufende Aufgaben erhalten kurz Zeit; was nicht fertig wird, nimmt der nächste Start wieder auf.
-      if (worker) await Promise.race([worker.stop(), new Promise((r) => setTimeout(r, 8000))]);
+      await bounded(log, 'Hintergrundaufgaben', STOP_MS.jobs, () => worker?.stop());
       // Die Browser der Aufträge laufen weiter; getrennt wird nur die Verbindung dieses Prozesses.
-      await lead.browser.detachAll().catch(() => undefined);
-      await lead.simulation?.stop().catch(() => undefined);
-      await radar.close().catch(() => undefined);
+      await bounded(log, 'Browser-Verbindungen der Aufträge', STOP_MS.step, () => lead.browser.detachAll());
+      await bounded(log, 'Simulation', STOP_MS.step, () => lead.simulation?.stop());
+      await bounded(log, 'Radar', STOP_MS.step, () => radar.close());
     },
   };
 }

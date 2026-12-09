@@ -5,7 +5,7 @@ import { Vault } from '../lead/vault.js';
 import { QA_ENVS, type QaEnv, SELF_TARGET, type Scope, coverage, listTargets, loadCatalog } from '../qa/catalog.js';
 import { type QaDeps, describeRun, dirOf, envLabel, executeRun, listFindings, listRuns, registerQa, requestRun, runResults, storeAccount } from '../qa/service.js';
 import { createRadar } from '../radar/runtime.js';
-import { runUntilSignal } from '../service.js';
+import { bounded, runUntilSignal } from '../service.js';
 import { SecretValue } from '../util/redact.js';
 import { createWeb } from '../web/app.js';
 import { readSecret } from './lead.js';
@@ -136,7 +136,8 @@ export const commands: Record<string, Command> = {
       {
         async stop() {
           qa.stop();
-          await Promise.race([worker.stop(), new Promise((r) => setTimeout(r, 8000))]);
+          // Laufende Prüfläufe erhalten kurz Zeit; was nicht fertig wird, nimmt der nächste Start wieder auf.
+          await bounded(log, 'Prüfläufe', 8000, () => worker.stop());
         },
       },
       db,

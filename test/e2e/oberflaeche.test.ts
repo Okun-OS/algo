@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createOrder } from '../../src/lead/orders.js';
 import { getProduct } from '../../src/lead/products.js';
 import { TestLead } from '../helpers/lead.js';
-import { PASSWORD, TestSite, clickRemote } from '../helpers/web.js';
+import { PASSWORD, TestSite, clickRemote, deadline } from '../helpers/web.js';
 
 /* Die gemeinsame Oberfläche mit Anmeldung (Spezifikation §10) und der Ablauf eines Auftrags über die
  * Oberfläche: Freigabe für genau die angezeigte Aktion, Übergabe vor der Aktion, Übernahme im selben Tab
@@ -418,8 +418,9 @@ describe('Neustart der Anwendung während der Übernahme', () => {
       const pid = (await lead.t.db.query<{ pid: number }>('select pid from browser_session where id = $1', [handover.browser_session_id])).rows[0]!.pid;
 
       // Neustart: Oberfläche, Hintergrundaufgaben und alle Verbindungen dieses Prozesses enden und beginnen neu.
-      await app.stopService();
-      await app.boot();
+      // Eigene Fristen: Bleibt einer der beiden Schritte hängen, nennt der Fehler ihn, und der Abbau unten läuft.
+      await deadline('Beenden der Anwendung', 45_000, app.stopService());
+      await deadline('Start der Anwendung', 45_000, app.boot());
 
       // Dieselbe Übergabe, derselbe Browser-Prozess, derselbe Tab mit den bisherigen Eingaben.
       const after = (await lead.t.db.query<{ status: string; taken_by: string }>('select status, taken_by from handover where id = $1', [handover.id])).rows[0]!;

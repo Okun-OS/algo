@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
 import websocket from '@fastify/websocket';
-import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest, LogController } from 'fastify';
 import { type Config } from '../config.js';
 import { type Db } from '../db.js';
 import { type Lead } from '../lead/runtime.js';
@@ -76,7 +76,7 @@ export async function buildServer(deps: WebDeps): Promise<Web> {
   const secure = cfg.OKUN_BASE_URL?.startsWith('https://') ?? false;
   const sessionCookie = secure ? '__Host-okun' : 'okun_sitzung';
   const origin = cfg.OKUN_BASE_URL ? new URL(cfg.OKUN_BASE_URL).origin : null;
-  const app: FastifyInstance = Fastify({ loggerInstance: log as unknown as FastifyBaseLogger, trustProxy: true, bodyLimit: 6 * 1024 * 1024, disableRequestLogging: cfg.NODE_ENV === 'test' });
+  const app: FastifyInstance = Fastify({ loggerInstance: log as unknown as FastifyBaseLogger, trustProxy: true, bodyLimit: 6 * 1024 * 1024, logController: new LogController({ disableRequestLogging: cfg.NODE_ENV === 'test' }) });
   await app.register(cookie);
   await app.register(formbody);
   await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
